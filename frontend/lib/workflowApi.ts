@@ -45,6 +45,15 @@ export interface ScenarioDefaults {
 }
 
 export interface ScenarioUi {
+  hidden?: boolean;
+  brief_title?: string;
+  brief_intro?: string;
+  brief_fields?: { id: string; label: string; placeholder?: string; type?: string; required?: boolean; options?: { value: string; label: string }[] }[];
+  reference_image_required?: boolean;
+  workflow_summary?: string;
+  reference_image_label?: string;
+  reference_image_hint?: string;
+  requirements_label?: string;
   hero_title?: string;
   hero_subtitle?: string;
   placeholder?: string;
@@ -65,6 +74,7 @@ export interface Scenario {
   styles?: { id: string; label: string }[];
   ui: ScenarioUi;
   requires_video_model: boolean;
+  required_model_fields?: string[];
 }
 
 export interface ScenarioList {
@@ -80,6 +90,8 @@ export interface ProjectStatus {
   error: string | null;
   scenario?: string;
   stages?: StageDef[];
+  meta?: Record<string, any>;
+  artifacts?: Record<string, any>;
 }
 
 /**
@@ -107,6 +119,7 @@ export interface StreamEvent {
   stage?: string;
   status?: string;
   requires_intervention?: boolean;
+  invalidated_stages?: string[];
   payload_summary?: any;
   content?: string;
   time?: number;
@@ -372,6 +385,8 @@ export async function startProject(params: {
   scenario?: string;
   idea: string;
   file_path?: string;
+  reference_image?: string;
+  brief_values?: Record<string, string>;
   style?: string;
   video_ratio?: string;
   video_resolution?: string;

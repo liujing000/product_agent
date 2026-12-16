@@ -16,6 +16,7 @@ defaults:
 
 # 首页文案与灵感示例
 ui:
+  hidden: true  # 保留模板及历史会话，从新建入口隐藏
   hero_title: Hi，一起聊聊你的创作想法
   hero_subtitle: 从一句灵感开始，让 AI 陪你完成整部短片
   placeholder: 描述你的想法，输入一段故事、一个画面或一句灵感……

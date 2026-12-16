@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Entrypoint for the ShortFilm Agent FastAPI server.
+Entrypoint for the 上镜 AI FastAPI server.
 """
 
 import os

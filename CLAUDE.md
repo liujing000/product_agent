@@ -1,10 +1,10 @@
-﻿# CLAUDE.md
+# CLAUDE.md
 
 Guidance for Claude Code (and other AI coding tools) working in this repository.
 
 ## Project
 
-ShortFilm Agent is a reusable AIGC base used to teach AI product managers. A user request goes through a multi-stage pipeline (script → character/scene design → storyboard → reference images → video → post-production) with a user confirmation stop after each stage. **Scenario packages** (`backend/scenarios/<id>/`) decide which stages a project uses, their names, default params, home-page copy and domain prompts. Students mostly adapt the base by adding scenario packages.
+上镜 AI is a reusable AIGC base used to teach AI product managers. A user request goes through a multi-stage pipeline (script → character/scene design → storyboard → reference images → video → post-production) with a user confirmation stop after each stage. **Scenario packages** (`backend/scenarios/<id>/`) decide which stages a project uses, their names, default params, home-page copy and domain prompts. Students mostly adapt the base by adding scenario packages.
 
 - `backend/`: Python FastAPI (uv-managed, Python 3.12)
 - `frontend/`: Next.js 16 + React 19 + Tailwind 4
@@ -12,6 +12,10 @@ ShortFilm Agent is a reusable AIGC base used to teach AI product managers. A use
 - `integrations/agent-skill/`: optional skill for external agents driving the HTTP API
 
 Backend runs at `http://localhost:8000`, frontend at `http://localhost:3000`. Users write in Chinese; UI text is Simplified Chinese.
+
+## Current commerce edition
+
+Home exposes `product_poster` (主图与卖点图), `product_detail` (5 ordered 详情图), and `ecommerce_ad` (带货短视频). Other packages use `ui.hidden: true` and remain available for old sessions. New projects default to `product_poster`; untagged legacy sessions retain `short_film`. New image workflows use three stages in `scenarios/commerce_images/agents.py`. New video workflows use `scenarios/ecommerce_ad/video/`: product facts → one complete plan with measured narration → validated shots → on-demand frames → reviewed video clips → composed delivery. Old video/image workflows retain `scenarios/ecommerce_ad/agents.py`. Image captions and multi-size exports are deterministic in `commerce_images/render.py` and `router.py`. Session stage/agent snapshots are preserved across manifest changes. See `docs/ecommerce.md` and `docs/ecommerce-video.md`.
 
 ## Commands
 

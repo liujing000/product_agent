@@ -16,6 +16,7 @@ interface StageActionsProps {
   status: StageStatus;
   onConfirm: () => void;
   onEdit?: () => void;
+  editLabel?: string;
   onSave?: () => void;
   onSaveSelections?: () => Promise<void>;
   onRegenerate?: () => void;
@@ -30,12 +31,16 @@ interface StageActionsProps {
   /** 是否显示"确认并继续"按钮（后续阶段已执行过时隐藏） */
   showConfirm?: boolean;
   isRunning: boolean;
+  confirmDisabled?: boolean;
+  confirmDisabledReason?: string;
+  confirmLabel?: string;
 }
 
 export default function StageActions({
   status,
   onConfirm,
   onEdit,
+  editLabel = '修改',
   onSave,
   onSaveSelections,
   onRegenerate,
@@ -44,7 +49,10 @@ export default function StageActions({
   hasPendingItems = true,
   hasNextStageStarted = false,
   showConfirm = true,
-  isRunning
+  isRunning,
+  confirmDisabled = false,
+  confirmDisabledReason = '存在未通过验收的图片，请先调整',
+  confirmLabel = '确认并继续'
 }: StageActionsProps) {
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
 
@@ -55,7 +63,8 @@ export default function StageActions({
   const isRegenStage = REGEN_STAGE_TYPES.includes(type);
 
   // 重新生成/继续生成按钮：在 != 'running' 状态下显示 (pending时也不会到这个组件)
-  const showRegen = !!onRegenerate && status !== 'running';
+  const showRegen = !!onRegenerate && status !== 'running'
+    && !(isContinueStage && status === 'completed' && !hasPendingItems);
   
   // 按钮是否禁用逻辑
   let isButtonDisabled = isRunning;
@@ -85,7 +94,8 @@ export default function StageActions({
     }
   }, [onSaveSelections, saveState]);
 
-  if (!showRegen && !showActions && !showSaveSelections) return null;
+  const hasVisibleActions = (showActions && (onEdit || onSave)) || showSaveSelections || showConfirmBtn;
+  if (!showRegen && !hasVisibleActions) return null;
 
   return (
     <div className="border-t border-gray-200 bg-white px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 flex-shrink-0">
@@ -113,7 +123,7 @@ export default function StageActions({
             className="flex items-center gap-2 px-4 py-2 bg-white border border-gray-200 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50 transition-colors disabled:opacity-50"
           >
             <Edit3 className="w-4 h-4" />
-            修改
+            {editLabel}
           </button>
         )}
         
@@ -148,11 +158,12 @@ export default function StageActions({
         {showConfirmBtn && (
           <button
             onClick={onConfirm}
-            disabled={isRunning}
+            disabled={isRunning || confirmDisabled}
+            title={confirmDisabled ? confirmDisabledReason : undefined}
             className="flex items-center gap-2 px-6 py-2 bg-neutral-900 text-white rounded-lg text-sm font-medium hover:bg-neutral-700 transition-colors disabled:opacity-50 disabled:bg-neutral-300"
           >
             <CheckCircle className="w-4 h-4" />
-            确认并继续
+            {confirmLabel}
           </button>
         )}
       </div>

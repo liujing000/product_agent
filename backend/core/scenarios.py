@@ -136,10 +136,13 @@ class Scenario:
         idx = ids.index(stage_id)
         return ids[idx + 1] if idx + 1 < len(ids) else None
 
-    def required_model_fields(self) -> List[str]:
+    def required_model_fields(self, brief_values=None) -> List[str]:
         fields: List[str] = []
         for stage in self.stages:
-            for name in STAGE_MODEL_FIELDS.get(stage.type, ()):
+            skip = stage.options.get("skip_models_when") or {}
+            if skip and brief_values and all(brief_values.get(key) == value for key, value in skip.items()):
+                continue
+            for name in stage.options.get("model_fields", STAGE_MODEL_FIELDS.get(stage.type, ())):
                 if name not in fields:
                     fields.append(name)
         return fields
@@ -169,6 +172,7 @@ class Scenario:
             "ui": dict(self.ui),
             "styles": [dict(style) for style in self.styles],
             "requires_video_model": self.needs_video_model,
+            "required_model_fields": self.required_model_fields(),
         }
 
 
@@ -203,6 +207,10 @@ def _parse_stage(raw: Any, scenario_id: str, index: int) -> ScenarioStage:
     options = raw.get("options") or {}
     if not isinstance(options, dict):
         raise ScenarioError(f"{scenario_id}: options of stage {stage_id!r} must be a mapping")
+    model_fields = options.get("model_fields")
+    if model_fields is not None and (not isinstance(model_fields, list) or any(
+            field not in {value for fields in STAGE_MODEL_FIELDS.values() for value in fields} for field in model_fields)):
+        raise ScenarioError(f"{scenario_id}: model_fields must contain valid model configuration fields")
 
     spec = BUILTIN_STAGES.get(stage_type)
     name = _text(raw.get("name")) or (spec.name if spec else stage_id)

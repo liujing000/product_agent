@@ -6,9 +6,24 @@ __pycache__/
 
 # Local secrets and runtime data
 .env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+service-account*.json
+*.log
+.venv/
+venv/
 backend/config.yaml
 backend/registry/models.local.yaml
 backend/code/
 backend/temp/
+backend/.image_jobs/
 data/
 .pytest_cache/
+.video_jobs/
+backend/.video_jobs/

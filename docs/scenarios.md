@@ -188,8 +188,46 @@ Agent 可用的工具（见 `core/agents/base_agent.py`）：
 
 ## 相关配置与接口
 
-- `config.yaml` 的 `workflow.default_scenario`（或环境变量 `SFA_DEFAULT_SCENARIO`）：创建项目时没指定场景就用它，默认 `short_film`。
+- `config.yaml` 的 `workflow.default_scenario`（或环境变量 `SFA_DEFAULT_SCENARIO`）：创建项目时没指定场景就用它，默认 `product_poster`。历史无场景标记的会话仍回退到 `short_film`。
 - `GET /api/scenarios`：场景列表（含阶段、默认参数、首页文案）。
 - `GET /api/scenarios/{id}`：单个场景。
 - `POST /api/scenarios/reload`：重新加载场景包。已创建的项目仍按创建时的阶段列表运行。
 - `POST /api/project/start` 的 `scenario` 字段：用哪个场景创建项目。
+
+
+## 电商首版的首页声明
+
+当前首页显示 `product_poster`（商品主图与卖点图）、`product_detail`（商品详情图）、`ecommerce_ad`（带货短视频）。
+`short_film`、`comic_drama`、`travel_promo` 设置了 `ui.hidden: true`，继续被注册、允许 API 获取和恢复历史会话，只从首页新建入口隐藏。恢复入口时删除该字段或设为 false。
+
+场景可以通过以下 `ui` 字段声明首页资料输入，前端不绑定具体行业：
+
+```yaml
+ui:
+  hidden: false
+  brief_title: 商品资料
+  brief_intro: 只使用商家提供的事实，缺失参数不得补造。
+  brief_fields:
+    - id: product_name
+      label: 商品名称
+      placeholder: 例如：陶瓷马克杯
+  requirements_label: 创作要求
+  reference_image_label: 上传商品实图
+  reference_image_hint: 可选，上传单个商品的实物图；参数需手动填写。
+```
+
+`brief_fields` 的非空值会带标签拼接到 `idea`，创作要求及 `brief_intro` 也一并提交；上传的商品资料文档继续由后端提取并合并。
+
+`POST /api/project/start` 接受可选 `reference_image`（先通过 `/api/upload_media` 上传得到的路径）。后端校验图片内容与25MB大小限制，将图片复制到会话的持久产物目录；不是远程图片 URL，也不能引用上传目录以外的文件。
+
+三个电商包的设定阶段使用 `scenarios.ecommerce_ad.agents:CommerceCharacterDesigner`：把实图绑定到剧本中第一个 `species: 商品` 的主体，其他人物和背景照常生成。不覆盖已有素材版本；没有识别到商品时明确报错，避免把商品图用于模特。首版一次处理一个商品，图像模型仍可能改变细节，商家需在各阶段确认商品一致性。
+
+详情图的一组为5张独立图片，按概览、卖点、细节、规格、使用场景排列；不自动拼成长图。最终图片可在生成阶段逐张下载。
+
+## 图片专用场景（2026-12更新）
+
+新建product_poster/product_detail使用3阶段：ProductBriefAgent（不调用模型）→ ImagePlanAgent（一次整组LLM）→ CommerceImageGenerator（原图排版或直接图生图）。不再使用角色/背景生成和视频分镜设计。视频仍用原6阶段。具体输入、尺寸与验收规则见[ecommerce.md](ecommerce.md)。
+
+阶段options可声明model_fields列表，覆盖内置阶段所需模型；可用skip_models_when按结构化brief_values精确匹配来跳过该阶段模型预检（例如全部原图排版）。界面通过required_model_fields展示真正需要的配置。brief_fields可声明type: select与options（value/label）以及required；reference_image_required控制实图必填。结构化资料通过ProjectStartRequest.brief_values进入会话meta，标签化资料仍拼接至idea供LLM使用。
+
+新会话meta.workflow_stages保存完整阶段定义和Agent路径。历史没有快照的会话可匹配ui.legacy_stages所声明的旧阶段签名，恢复旧流程；修改场景包不会强制旧项目换流程。

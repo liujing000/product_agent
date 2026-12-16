@@ -6,7 +6,7 @@ export interface BrandConfig {
 }
 
 export const brand: BrandConfig = {
-    name: process.env.NEXT_PUBLIC_APP_NAME || 'ShortFilm Agent',
-    tagline: process.env.NEXT_PUBLIC_APP_TAGLINE || 'AI 短片创作 Agent',
+    name: process.env.NEXT_PUBLIC_APP_NAME || '上镜 AI',
+    tagline: process.env.NEXT_PUBLIC_APP_TAGLINE || '电商商品图与带货视频创作',
     storagePrefix: 'sfa',
 };

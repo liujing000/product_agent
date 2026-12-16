@@ -111,6 +111,8 @@ class LLM:
 
         :param web_search: Enable web search for supported providers
         """
+        from core.cost_policy import assert_model_call_allowed
+        assert_model_call_allowed(model, web_search=web_search)
         if safe_content:
             prompt = self.full_to_half(prompt)
 

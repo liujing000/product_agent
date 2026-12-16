@@ -89,9 +89,13 @@ SECRET_PATHS = tuple(
 )
 
 DEFAULT_CONFIG: Dict[str, Any] = {
+    "billing": {
+        "free_only": False,
+        "free_tier_only_confirmed_models": [],
+    },
     "app": {
-        "name": "ShortFilm Agent",
-        "tagline": "AI 短片创作 Agent",
+        "name": "上镜 AI",
+        "tagline": "电商商品图与带货视频创作",
     },
     "server": {
         "host": "127.0.0.1",
@@ -124,7 +128,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     },
     "workflow": {
         # Scenario used when a project does not name one (folder name under backend/scenarios/).
-        "default_scenario": "short_film",
+        "default_scenario": "product_poster",
         # Replace the agent of a built-in stage in every scenario: {<stage id>: "package.module:ClassName"}.
         "agents": {},
     },
@@ -206,6 +210,8 @@ def env_overrides(environ: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """Collect SFA_* environment variables as a nested config mapping."""
     environ = os.environ if environ is None else environ
     overrides: Dict[str, Any] = {}
+    if environ.get("SFA_FREE_ONLY"):
+        _set(overrides, "billing.free_only", _as_bool(environ["SFA_FREE_ONLY"]))
     for env_name, path in ENV_OVERRIDES.items():
         if environ.get(env_name):
             _set(overrides, path, environ[env_name])
@@ -219,6 +225,12 @@ def env_overrides(environ: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
 
 def _coerce_config(data: Dict[str, Any]) -> Dict[str, Any]:
     clean = _deep_merge(DEFAULT_CONFIG, data)
+    billing = clean.get("billing") if isinstance(clean.get("billing"), dict) else {}
+    confirmed = billing.get("free_tier_only_confirmed_models", [])
+    clean["billing"] = {
+        "free_only": _as_bool(billing.get("free_only")),
+        "free_tier_only_confirmed_models": [v for v in confirmed if isinstance(v, str) and v] if isinstance(confirmed, list) else [],
+    }
     clean.pop("llm", None)
     # Legacy config compatibility: the old top-level project_name was replaced by app.name.
     clean.pop("project_name", None)
@@ -288,7 +300,7 @@ def _coerce_config(data: Dict[str, Any]) -> Dict[str, Any]:
     workflow = clean["workflow"] if isinstance(clean.get("workflow"), dict) else {}
     agents = workflow.get("agents") if isinstance(workflow.get("agents"), dict) else {}
     workflow["agents"] = {str(k): str(v) for k, v in agents.items() if v}
-    workflow["default_scenario"] = str(workflow.get("default_scenario") or "short_film")
+    workflow["default_scenario"] = str(workflow.get("default_scenario") or "product_poster")
     clean["workflow"] = workflow
     if not isinstance(clean.get("custom_models"), dict):
         clean["custom_models"] = {}
@@ -410,7 +422,7 @@ class Config:
         cls.STYLE = _get(clean, "generation.style")
 
         cls.WORKFLOW_AGENTS = dict(_get(clean, "workflow.agents", {}) or {})
-        cls.DEFAULT_SCENARIO = _get(clean, "workflow.default_scenario") or "short_film"
+        cls.DEFAULT_SCENARIO = _get(clean, "workflow.default_scenario") or "product_poster"
 
     @classmethod
     def as_dict(cls) -> Dict[str, Any]:

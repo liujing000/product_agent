@@ -1,0 +1,127 @@
+name: 商品详情图
+tagline: 按信息顺序讲清商品，生成一套详情图
+description: 生成按概览、卖点、细节、规格、使用场景排列的 5 张详情图；统一商品外观、色调、版式和信息顺序，供上传到商品详情页。
+category: image
+order: 20
+defaults:
+  style: realistic
+  video_ratio: '3:4'
+  episodes: 1
+  video_resolution: 1080P
+ui:
+  brief_title: 商品资料
+  brief_intro: 以下为商家提供的商品资料。只使用明确提供的事实；空白或未提供的能力、价格、认证、优惠和承诺不得补写。
+  brief_fields:
+  - id: product_name
+    label: 商品名称
+    placeholder: 例如：燕麦白陶瓷马克杯
+  - id: specifications
+    label: 规格与外观
+    placeholder: 例如：350ml，陶瓷，燕麦白，哑光釉面
+  - id: selling_points
+    label: 已确认的卖点
+    placeholder: 只填写有依据的特性；不确定的功能请留空
+  - id: audience
+    label: 目标人群与用途
+    placeholder: 例如：居家下午茶、朋友送礼
+  - id: detail_features
+    label: 可展示的外观细节
+    placeholder: 例如：杯柄弧度、釉面纹理。只描述实图或资料中存在的细节
+  - id: specifications_table
+    label: 规格参数明细
+    placeholder: 容量、尺寸、材质、型号；未知项留空
+  - id: channel
+    label: 详情使用位置
+    type: select
+    options:
+    - value: 店铺商品详情
+      label: 店铺商品详情
+    - value: 社交渠道图文介绍
+      label: 社交渠道图文介绍
+  - id: production_mode
+    label: 图片制作方式
+    type: select
+    options:
+    - value: mixed
+      label: 优先保真：原图排版＋1张AI场景图
+    - value: original
+      label: 快速排版：全部使用原图（不调用生图）
+    - value: ai
+      label: AI布景：逐张重绘场景（耗时较长）
+  reference_image_label: 上传商品实图
+  reference_image_hint: 必填，上传单个商品的清晰实图。原图排版保留照片和原背景；AI 场景图只以此图为商品依据。透明 PNG 可保留透明区域。不生成不存在的背面或内部细节。
+  requirements_label: 详情页补充要求
+  hero_title: 按信息顺序讲清商品，生成一套详情图
+  hero_subtitle: 上传实图 → 核对资料 → 策划 5 张详情 → 制作与验收
+  placeholder: 例如：做一套 5 张的详情图，先展示商品，再讲已确认卖点、外观细节、规格和使用场景。未提供的信息请不要补写。
+  episodes_label: 组数
+  examples:
+  - title: 陶瓷马克杯
+    description: 北欧风下午茶
+    idea: 一款350ml燕麦白哑光陶瓷马克杯。制作5张详情图，按商品概览、哑光外观、杯身细节、350ml规格、下午茶场景排列。不添加未提供的功能和承诺。
+  - title: 运动跑鞋
+    description: 轻量回弹
+    idea: 一款轻量缓震跑鞋，鞋面透气网布，白色配荧光绿鞋底，主打城市夜跑和 200 克超轻重量。
+  - title: 香薰蜡烛
+    description: 睡前放松仪式
+    idea: 一款大豆蜡香薰蜡烛，琥珀色玻璃杯，雪松与佛手柑香调，主打睡前放松和卧室氛围。
+  - title: 新茶上市
+    description: 春茶限定礼盒
+    idea: 春季限定的明前龙井礼盒，竹编外盒配青瓷茶罐，主打春茶上新、清香鲜爽和商务送礼。
+  reference_image_required: true
+  workflow_summary: 5张独立详情图：概览 → 卖点 → 外观细节 → 规格 → 使用场景。文字由程序排版，缺失参数留空。
+  legacy_stages:
+  - type: script_generation
+    name: 详情内容
+    short_name: 文案
+  - type: character_design
+    agent: scenarios.ecommerce_ad.agents:CommerceCharacterDesigner
+    name: 商品设定
+    short_name: 商品
+    options:
+      commerce_assets: true
+  - type: storyboard
+    name: 画面规划
+    short_name: 画面
+    options:
+      image_workflow: true
+  - type: reference_generation
+    name: 成图生成
+    short_name: 成图
+    agent: scenarios.ecommerce_ad.agents:CommerceReferenceGenerator
+    options:
+      commerce_assets: true
+      image_workflow: true
+stages:
+- type: script_generation
+  agent: scenarios.commerce_images.agents:ProductBriefAgent
+  name: 商品资料核对
+  short_name: 资料
+  description: 核对实图、商品事实和制作方式，不调用模型生成虚构参数
+  options:
+    commerce_view: brief
+    model_fields: []
+- type: storyboard
+  agent: scenarios.commerce_images.agents:ImagePlanAgent
+  name: 详情内容策划
+  short_name: 策划
+  description: 5张独立详情图：概览 → 卖点 → 外观细节 → 规格 → 使用场景。文字由程序排版，缺失参数留空。
+  options:
+    commerce_view: plan
+    image_workflow: true
+    detail: true
+    model_fields:
+    - llm_model
+- type: reference_generation
+  agent: scenarios.commerce_images.agents:CommerceImageGenerator
+  name: 详情图制作与验收
+  short_name: 详情
+  description: 按确认的策划制作图片：原图等比保留，中文确定性排版；AI场景图单独验收商品一致性。不合格最多重试一次。
+  options:
+    image_workflow: true
+    commerce_assets: true
+    model_fields:
+    - image_it2i_model
+    - vlm_model
+    skip_models_when:
+      production_mode: original

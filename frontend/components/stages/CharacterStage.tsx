@@ -16,6 +16,12 @@ interface AssetVersion {
   description: string;
   selected: string;       // 当前选中的文件路径
   versions: string[];     // 所有历史版本路径
+  transfer_phase?: string;
+  preview_url?: string;
+  retry_action?: 'download' | 'review' | '';
+  delivery_error?: string;
+  accepted_versions?: string[];
+  evaluation?: { issues?: string[]; hard_failures?: string[] };
   status?: 'pending' | 'done' | 'failed' | 'running';  // 生成状态
 }
 
@@ -25,11 +31,13 @@ function ImageGallery({
   selected,
   onSelect,
   showPlaceholder,
+  acceptedVersions,
 }: {
   versions: string[];
   selected: string;
   onSelect: (path: string) => void;
   showPlaceholder?: boolean;
+  acceptedVersions?: string[];
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
@@ -76,7 +84,7 @@ function ImageGallery({
           return (
             <div
               key={path}
-              onClick={() => onSelect(path)}
+              onClick={() => { if (!acceptedVersions || acceptedVersions.includes(path)) onSelect(path); }}
               className={`flex-shrink-0 cursor-pointer rounded-lg overflow-hidden transition-all ${
                 isSelected
                   ? 'ring-3 ring-neutral-900 shadow-lg shadow-black/15'
@@ -101,7 +109,7 @@ function ImageGallery({
               <div className={`text-center text-[10px] py-0.5 ${
                 isSelected ? 'bg-neutral-900 text-white font-medium' : 'bg-gray-50 text-gray-400'
               }`}>
-                {assetVersionLabel(path, i)}
+                {assetVersionLabel(path, i)}{acceptedVersions && !acceptedVersions.includes(path) ? ' · 未通过' : ''}
               </div>
             </div>
           );
@@ -180,11 +188,11 @@ function AssetRow({
           {(isPending || isRunning) && (
             <span className="inline-flex items-center gap-1 text-[10px] bg-amber-50 text-amber-600 px-1.5 py-0.5 rounded">
               {isRunning && <Loader className="w-2.5 h-2.5 animate-spin" />}
-              {isRunning ? '生成中' : '等待中'}
+              {isRunning ? (asset.transfer_phase || '生成中') : '等待中'}
             </span>
           )}
           {isFailed && (
-            <span className="text-[10px] bg-red-50 text-red-500 px-1.5 py-0.5 rounded">失败</span>
+            <span className="text-[10px] bg-red-50 text-red-500 px-1.5 py-0.5 rounded">待调整</span>
           )}
           {!isStageRunning && (
             isEditing ? (
@@ -212,6 +220,10 @@ function AssetRow({
             )
           )}
         </div>
+        {asset.delivery_error && !isRunning && <p className="text-xs text-neutral-600 mb-2">{asset.delivery_error}</p>}
+        {isFailed && !asset.delivery_error && asset.accepted_versions && (
+          <p className="text-xs text-neutral-600 mb-2">{asset.evaluation?.hard_failures?.join('；') || asset.evaluation?.issues?.join('；') || '尚无通过验收的图片，请重新生成或上传确认过的素材。'}</p>
+        )}
         {isEditing ? (
           <textarea
             value={editDesc}
@@ -235,7 +247,7 @@ function AssetRow({
               }`}
             >
               <RefreshCw className="w-3 h-3" />
-              {isFailed ? '点击重试' : hasImage ? '重新生成' : '生成'}
+              {asset.retry_action === 'download' ? '重试下载' : asset.retry_action === 'review' ? '重试验收' : isFailed ? '点击重试' : hasImage ? '重新生成' : '生成'}
             </button>
           )}
           <label className={`ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
@@ -261,8 +273,14 @@ function AssetRow({
       </div>
 
       {/* 右侧: 图片画廊 / 占位 */}
-      <div className="flex-1 min-w-0 p-3 flex items-center">
-        {isPending && !hasImage ? (
+      <div className="flex-1 min-w-0 p-3 flex items-center gap-3">
+        {asset.preview_url && isRunning && (
+          <div className="shrink-0 rounded-lg border border-neutral-200 overflow-hidden">
+            <img src={asset.preview_url} alt="待验收预览" className="h-32 w-auto max-w-80 object-contain" />
+            <p className="text-[10px] text-neutral-500 p-1">{asset.transfer_phase || '已生成，后台处理中'} · 待验收预览</p>
+          </div>
+        )}
+        {asset.preview_url && isRunning && !hasImage ? null : isPending && !hasImage ? (
           <div className="flex items-center justify-center h-32 aspect-video bg-gray-50 rounded-lg border border-dashed border-gray-200">
             <div className="flex items-center gap-2 text-gray-400 text-xs">
               <Loader className="w-4 h-4 animate-spin" />
@@ -283,7 +301,7 @@ function AssetRow({
                       className="mt-1 inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium text-red-600 bg-red-50 hover:bg-red-100 transition-colors disabled:text-gray-400 disabled:bg-gray-100 disabled:cursor-not-allowed"
                     >
                       <RefreshCw className="w-2.5 h-2.5" />
-                      点击重试
+                      {asset.retry_action === 'download' ? '重试下载' : asset.retry_action === 'review' ? '重试验收' : '点击重试'}
                     </button>
                   )}
                 </>
@@ -312,6 +330,7 @@ function AssetRow({
               selected={asset.selected}
               onSelect={onSelectVersion}
               showPlaceholder={isRunning}
+              acceptedVersions={asset.accepted_versions}
             />
             {isFailed && (
               <button
@@ -331,8 +350,12 @@ function AssetRow({
 
 /* ─── 主组件 ─── */
 export default function CharacterStage({ stage, state, sessionId, onConfirm, onIntervene, onRegenerate, onUpdateArtifact, onSaveSelections, showConfirm, isRunning, hasPendingItems, hasNextStageStarted }: StageViewProps) {
-  const characters: AssetVersion[] = state.artifact?.characters || [];
-  const settingsData: AssetVersion[] = state.artifact?.settings || [];
+  const commerce = Boolean(stage?.options?.commerce_assets || state.artifact?.quality_control);
+  const prepare = (items: AssetVersion[]) => items.map(item => commerce ? {
+    ...item, accepted_versions: item.accepted_versions || item.versions.filter(path => path.includes('_upload')),
+  } : item);
+  const characters: AssetVersion[] = prepare(state.artifact?.characters || []);
+  const settingsData: AssetVersion[] = prepare(state.artifact?.settings || []);
 
   const [editChars, setEditChars] = useState<Record<string, string>>({});
   const [editSets, setEditSets] = useState<Record<string, string>>({});
@@ -465,8 +488,13 @@ export default function CharacterStage({ stage, state, sessionId, onConfirm, onI
     }
   };
 
-  const getCharSelected = (asset: AssetVersion) => selectedChars[asset.id] || asset.selected;
-  const getSetSelected = (asset: AssetVersion) => selectedSets[asset.id] || asset.selected;
+  const checkedSelection = (asset: AssetVersion, local?: string) => {
+    const path = local || asset.selected;
+    return !asset.accepted_versions || asset.accepted_versions.includes(path) ? path : '';
+  };
+  const getCharSelected = (asset: AssetVersion) => checkedSelection(asset, selectedChars[asset.id]);
+  const getSetSelected = (asset: AssetVersion) => checkedSelection(asset, selectedSets[asset.id]);
+  const qualityBlocked = commerce && [...characters, ...settingsData].some(asset => !checkedSelection(asset));
 
   return (
     <div className="flex flex-col h-full">
@@ -476,7 +504,7 @@ export default function CharacterStage({ stage, state, sessionId, onConfirm, onI
           <h2 className="text-lg font-semibold text-gray-800">{stage?.name || '角色 / 场景设计'}</h2>
         </div>
         <p className="text-sm text-gray-500 mb-6">
-          生成角色4视图 (正面特写·正面全身·侧面全身·背面全身) 和场景全景图
+          {commerce ? '确认商品参考素材并生成纯环境背景；上传实物图直接作为商品参考，不生成虚构多视图。这里不是最终商品图，最终主图在后续阶段生成。' : (stage?.description || '生成角色四视图和场景全景图')}
         </p>
 
         {/* 运行中 */}
@@ -493,7 +521,7 @@ export default function CharacterStage({ stage, state, sessionId, onConfirm, onI
           <section className="mb-8">
             <div className="flex items-center gap-2 mb-3">
               <Users className="w-4 h-4 text-neutral-900" />
-              <h3 className="text-sm font-semibold text-gray-700">角色 ({characters.length})</h3>
+              <h3 className="text-sm font-semibold text-gray-700">{commerce ? '商品与出镜主体' : '角色'} ({characters.length})</h3>
             </div>
             <div className="space-y-3">
               {characters.map(asset => (
@@ -524,7 +552,7 @@ export default function CharacterStage({ stage, state, sessionId, onConfirm, onI
           <section>
             <div className="flex items-center gap-2 mb-3">
               <MapPin className="w-4 h-4 text-emerald-500" />
-              <h3 className="text-sm font-semibold text-gray-700">场景 ({settingsData.length})</h3>
+              <h3 className="text-sm font-semibold text-gray-700">{commerce ? '背景素材' : '场景'} ({settingsData.length})</h3>
             </div>
             <div className="space-y-3">
               {settingsData.map(asset => (
@@ -565,6 +593,7 @@ export default function CharacterStage({ stage, state, sessionId, onConfirm, onI
         hasPendingItems={hasPendingItems}
         hasNextStageStarted={hasNextStageStarted}
         isRunning={isRunning}
+        confirmDisabled={qualityBlocked}
       />
     </div>
   );

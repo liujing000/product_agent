@@ -178,7 +178,16 @@ class DashscopeVideoClient:
 
         logger.info(f"DashscopeVideoClient: model={model}, prompt={prompt[:60]}...")
 
-        if self._is_reference_to_video_model(model):
+        if model.startswith(("happyhorse-1.1-", "wan3.0-")) or model == 'happyhorse-1.0-video-edit':
+            call_kwargs = self._modern_video_kwargs(
+                model, prompt, image_path, duration, resolution, video_ratio,
+                last_image_path, first_clip_path, reference_image_path,
+                reference_image_paths, reference_video_paths, reference_audio_path,
+                audio_path, negative_prompt, prompt_extend, watermark, seed, audio,
+            )
+            # 提交超时不能证明任务未创建，不自动重复提交付费任务。
+            rsp = VideoSynthesis.call(api_key=self.api_key, **call_kwargs)
+        elif self._is_reference_to_video_model(model):
             media = self._build_reference_to_video_media(
                 image_path=image_path,
                 reference_image_path=reference_image_path,
@@ -377,6 +386,113 @@ class DashscopeVideoClient:
 
         logger.info(f"DashscopeVideoClient: 视频已保存: {save_path}")
         return video_url
+
+    def _modern_video_kwargs(
+        self, model, prompt, image_path, duration, resolution, ratio,
+        last_image_path=None, first_clip_path=None, reference_image_path=None,
+        reference_image_paths=None, reference_video_paths=None, reference_audio_path=None,
+        audio_path=None, negative_prompt=None, prompt_extend=None, watermark=False,
+        seed=None, audio=None,
+    ):
+        """HappyHorse 1.1 / Wan 3.0 官方 media 协议，先校验再提交。"""
+        horse = model.startswith('happyhorse-')
+        editing = model == 'happyhorse-1.0-video-edit'
+        text_only = model.endswith('-t2v')
+        refs = bool(reference_image_path or reference_image_paths or reference_video_paths or reference_audio_path)
+        upper_resolution = (resolution or '720P').upper()
+        if upper_resolution not in {'480P', '720P', '1080P'}:
+            raise ValueError(f'{model} 不支持分辨率 {upper_resolution}')
+        minimum, maximum = (3, 15) if horse else (2, 30)
+        if isinstance(duration, bool) or not isinstance(duration, int) or not minimum <= duration <= maximum:
+            raise ValueError(f'{model} 视频时长须为 {minimum}–{maximum} 秒整数')
+        kwargs = dict(model=model, prompt=prompt, duration=duration,
+                      resolution=upper_resolution, watermark=watermark)
+        if seed is not None:
+            kwargs['seed'] = seed
+        if editing:
+            if not first_clip_path:
+                raise ValueError('视频编辑模型需要上传已有视频，不能仅使用商品图片')
+            if last_image_path or reference_video_paths or reference_audio_path or audio_path:
+                raise ValueError('HappyHorse 视频编辑仅支持一个输入视频及参考图片')
+            media = [{'type': 'video', 'url': self._to_media_url(first_clip_path)}]
+            media += self._build_reference_to_video_media(image_path, reference_image_path, reference_image_paths, None, None)
+            if len(media) > 6:
+                raise ValueError('HappyHorse 视频编辑最多支持 5 张参考图片')
+            # 输出时长和比例由输入视频决定。
+            kwargs.pop('duration')
+        elif text_only:
+            if any((image_path, last_image_path, first_clip_path, refs, audio_path)):
+                raise ValueError('文生视频模型不接受商品首帧或参考素材，请选择图生视频模型')
+            if not prompt.strip():
+                raise ValueError('文生视频需要填写文字描述')
+            media = []
+        elif horse and model.endswith('-r2v'):
+            if any((last_image_path, first_clip_path, reference_video_paths, reference_audio_path, audio_path)):
+                raise ValueError('HappyHorse 参考图生视频仅接受 1–9 张参考图片')
+            media = self._build_reference_to_video_media(image_path, reference_image_path, reference_image_paths, None, None)
+            if not 1 <= len(media) <= 9:
+                raise ValueError('HappyHorse 参考图生视频需要 1–9 张参考图片')
+        elif horse:
+            if not image_path or any((last_image_path, first_clip_path, refs, audio_path)):
+                raise ValueError('HappyHorse 首帧生视频仅接受一张首帧图片')
+            media = [{'type': 'first_frame', 'url': self._happyhorse_first_frame(image_path, ratio)}]
+        elif refs or first_clip_path:
+            if last_image_path or audio_path:
+                raise ValueError('Wan 3.0 参考素材模式不能混用首尾帧或驱动音频')
+            # 工作流会同时传入 image_path 作为通用首帧参数；明确提供参考图时只发送参考素材。
+            videos = list(reference_video_paths or [])
+            if first_clip_path:
+                videos.insert(0, first_clip_path)
+            media = self._build_reference_to_video_media(image_path, reference_image_path, reference_image_paths, videos, None)
+            if reference_audio_path:
+                media.append({'type': 'reference_audio', 'url': self._to_media_url(reference_audio_path)})
+            if sum(m['type'] == 'reference_image' for m in media) > 10 or len(videos) > 5:
+                raise ValueError('Wan 3.0 最多支持 10 张参考图片和 5 段参考视频')
+        else:
+            if audio_path or (last_image_path and not image_path):
+                raise ValueError('Wan 3.0 首尾帧模式需要首帧，且不能传入驱动音频')
+            media = self._build_media(image_path, last_image_path, None, None)
+            if not media and not prompt.strip():
+                raise ValueError('Wan 3.0 需要文字描述或输入素材')
+        if media:
+            kwargs['media'] = media
+        # HappyHorse I2V 沿用首帧比例，不支持 ratio；也不支持 Wan 的扩写等参数。
+        if ratio and not (horse and (model.endswith('-i2v') or editing)):
+            kwargs['ratio'] = ratio
+        if not horse:
+            for key, value in [('negative_prompt', negative_prompt), ('prompt_extend', prompt_extend), ('audio', audio)]:
+                if value is not None:
+                    kwargs[key] = value
+        return kwargs
+
+    def _happyhorse_first_frame(self, image_path, ratio):
+        """HappyHorse I2V 沿用首帧比例，用留边保留商品实图并匹配所选画幅。"""
+        if not ratio or ratio == 'adaptive':
+            return self._to_media_url(image_path)
+        from PIL import Image, ImageOps
+        import base64
+        import io
+        try:
+            width, height = map(int, ratio.split(':'))
+        except (ValueError, AttributeError):
+            raise ValueError(f'不支持的视频比例：{ratio}')
+        if min(width, height) <= 0 or not 0.4 <= width / height <= 2.5:
+            raise ValueError(f'HappyHorse 首帧比例超出支持范围：{ratio}')
+        with Image.open(image_path) as original:
+            image = ImageOps.exif_transpose(original).convert('RGB')
+            target_ratio = width / height
+            if abs(image.width / image.height - target_ratio) < .01 and min(image.size) >= 300:
+                return self._to_media_url(image_path)
+            canvas_width = max(image.width, round(image.height * target_ratio))
+            canvas_height = max(image.height, round(image.width / target_ratio))
+            scale = max(1, 300 / min(canvas_width, canvas_height))
+            canvas_size = (round(canvas_width * scale), round(canvas_height * scale))
+            image = ImageOps.contain(image, canvas_size)
+            canvas = Image.new('RGB', canvas_size, '#f4f2ee')
+            canvas.paste(image, ((canvas.width - image.width) // 2, (canvas.height - image.height) // 2))
+            output = io.BytesIO()
+            canvas.save(output, format='PNG')
+        return 'data:image/png;base64,' + base64.b64encode(output.getvalue()).decode('ascii')
 
     def _is_video_edit_model(self, model: str) -> bool:
         """Return True for DashScope video-edit model IDs."""

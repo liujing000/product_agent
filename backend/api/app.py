@@ -34,6 +34,7 @@ from api.routers import (
     scenarios_router,
     workflow_router,
 )
+from scenarios.commerce_images.router import router as commerce_images_router
 
 DEFAULT_CORS_ORIGINS = ["http://127.0.0.1:3000", "http://localhost:3000"]
 
@@ -83,6 +84,7 @@ app.mount("/code", StaticFiles(directory=settings.CODE_DIR), name="code")
 app.include_router(health_router)
 app.include_router(files_router)
 app.include_router(workflow_router)
+app.include_router(commerce_images_router)
 app.include_router(sessions_router)
 app.include_router(stages_router)
 app.include_router(scenarios_router)

@@ -19,6 +19,7 @@ defaults:
   episodes: 6
 
 ui:
+  hidden: true  # 保留模板及历史会话，从新建入口隐藏
   hero_title: 写下设定，开连载你的漫剧
   hero_subtitle: 给出世界观、主角和核心冲突，AI 按集生成剧本、角色设定、分镜和画面
   placeholder: 例如：废柴少女意外继承了一家只在午夜营业的妖怪当铺，每集收下一件带着执念的旧物……

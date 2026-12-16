@@ -7,8 +7,14 @@
 /** 将后端本地文件路径转换为浏览器可访问的 URL */
 export function assetUrl(path: string): string {
   if (!path) return '';
-  if (path.startsWith('http') || path.startsWith('/') || path.startsWith('blob:') || path.startsWith('data:')) return path;
-  return '/' + path;
+  if (/^(https?:|blob:|data:)/i.test(path)) return path;
+  const normalized = path.replace(/\\/g, '/');
+  // 上传实图保存的是服务器绝对路径；浏览器只能通过 /code 静态路由访问。
+  const codeRoot = normalized.lastIndexOf('/code/');
+  if (codeRoot > 0) {
+    return '/code/' + normalized.slice(codeRoot + '/code/'.length).split('/').map(encodeURIComponent).join('/');
+  }
+  return normalized.startsWith('/') ? normalized : '/' + normalized;
 }
 
 export function assetVersionLabel(path: string, index: number): string {

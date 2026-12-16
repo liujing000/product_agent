@@ -20,6 +20,8 @@ import {
   isCustomStage,
   type StageDef,
 } from '@/lib/workflowApi';
+import CommercePlanStage from './stages/CommercePlanStage';
+import CommerceVideoPlanStage from './stages/CommerceVideoPlanStage';
 import TopBar, { type ModelConfig } from './TopBar';
 import HomePage, { type ProjectParams } from './HomePage';
 import {
@@ -104,7 +106,11 @@ function mergeAssetUpdateItem(item: any, assetUpdate: any): any {
     : (assetUpdate.status ?? item.status);
   return {
     ...item,
+    ...(assetUpdate.accepted_versions ? { accepted_versions: mergeAssetVersions(item.accepted_versions, assetUpdate.accepted_versions) } : {}),
+    ...(assetUpdate.evaluation ? { evaluation: assetUpdate.evaluation } : {}),
     status: nextStatus,
+    transfer_phase: ['done', 'failed'].includes(assetUpdate.status) ? '' : (assetUpdate.transfer_phase ?? item.transfer_phase),
+    preview_url: ['done', 'failed'].includes(assetUpdate.status) ? '' : (assetUpdate.preview_url ?? item.preview_url),
     selected: hasExistingSelection
       ? item.selected
       : (assetUpdate.selected || item.selected),
@@ -278,10 +284,14 @@ export default function WorkflowPanel() {
     }
   }, [searchParams]);
 
-  // 页面加载时从后端获取历史记录
+  // 首页从后端持续同步历史，不能一直保留新建项目时的空 stages。
+  const historyVisible = activeStage === null;
   useEffect(() => {
-    fetchSessions()
+    if (!historyVisible) return;
+    let disposed = false;
+    const refresh = () => fetchSessions()
       .then(sessions => {
+        if (disposed) return;
         setHistory(
           sessions.map((s: any) => ({
             id: s.id,
@@ -298,7 +308,15 @@ export default function WorkflowPanel() {
         );
       })
       .catch(() => {});
-  }, []);
+    void refresh();
+    const timer = window.setInterval(refresh, 3000);
+    window.addEventListener('focus', refresh);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [historyVisible]);
 
   const updateStageState = (stageId: string, update: Partial<StageState>) => {
     setStageStates(prev => {
@@ -463,6 +481,13 @@ export default function WorkflowPanel() {
             });
           }
         } else if (event.type === 'stage_complete') {
+          if (event.invalidated_stages?.length) {
+            setStageStates(previous => {
+              const updated = { ...previous };
+              event.invalidated_stages!.forEach(id => { updated[id] = emptyStageState(); });
+              return updated;
+            });
+          }
           const newStatus: StageStatus = event.requires_intervention ? 'waiting' : 'completed';
 
           let artifact = null;
@@ -540,6 +565,8 @@ export default function WorkflowPanel() {
         scenario: params.scenario,
         idea: params.idea,
         file_path: params.file_path, // 修复：将上传的文件路径传给后端
+        reference_image: params.reference_image,
+        brief_values: params.brief_values,
         style: params.style,
         video_ratio: params.video_ratio,
         video_resolution: params.video_resolution,
@@ -583,7 +610,7 @@ export default function WorkflowPanel() {
       ]);
 
       const inputData: Record<string, any> = {
-        idea: params.idea,
+        idea: result.params?.idea || params.idea,
         session_id: result.session_id,
         style: params.style,
         video_ratio: params.video_ratio,
@@ -657,6 +684,10 @@ export default function WorkflowPanel() {
 
     try {
       const result: any = await continueWorkflow(sessionId);
+      if (result.status === 'waiting' || result.status === 'error') {
+        updateStageState(stageId, { status: 'waiting', error: result.message || '请先解决当前阶段的校验问题' });
+        return;
+      }
       updateStageState(stageId, { status: 'completed', progressMessage: '已确认' });
 
       // 更新顶栏状态
@@ -768,6 +799,22 @@ export default function WorkflowPanel() {
   // ── 用户介入修改 ──
   const handleIntervene = async (stageId: string, modifications: Record<string, any>) => {
     if (!sessionId) return;
+    const showInterventionError = (message: string) => {
+      setGlobalStatusMap(previous => ({ ...previous, [stageId]: 'error' }));
+      setStageStates(previous => {
+        const current = previous[stageId] || emptyStageState();
+        const artifact = current.artifact ? { ...current.artifact } : null;
+        if (artifact) {
+          for (const [key, field] of [['scenes', 'regenerate_scenes'], ['clips', 'regenerate_clips'], ['characters', 'regenerate_characters'], ['settings', 'regenerate_settings']]) {
+            const ids = modifications[field];
+            if (!Array.isArray(ids) || !Array.isArray(artifact[key])) continue;
+            artifact[key] = artifact[key].map((item: any) => ids.includes(item.id) ? { ...item, status: 'failed',
+              delivery_error: message, evaluation: { service_error: true, issues: [message], hard_failures: [] } } : item);
+          }
+        }
+        return { ...previous, [stageId]: { ...current, artifact, status: 'error', error: message, progressMessage: '处理失败，请检查提示后重试' } };
+      });
+    };
     const isBackgroundItemRegeneration =
       (stageId === 'character_design' && (
         Array.isArray(modifications.regenerate_characters) ||
@@ -806,7 +853,7 @@ export default function WorkflowPanel() {
         : undefined;
     if (!isBackgroundItemRegeneration) {
       setIsRunning(true);
-      updateStageState(stageId, { status: 'running', progress: 0, progressMessage: '处理中...', ...(artifactPatch ? { artifact: artifactPatch } : {}) });
+      updateStageState(stageId, { status: 'running', progress: 0, error: null, progressMessage: '处理中...', ...(artifactPatch ? { artifact: artifactPatch } : {}) });
     } else if (artifactPatch) {
       updateStageState(stageId, { artifact: artifactPatch });
     }
@@ -889,18 +936,30 @@ export default function WorkflowPanel() {
             });
           }
         } else if (event.type === 'stage_complete') {
+          if (event.invalidated_stages?.length) {
+            setStageStates(previous => {
+              const updated = { ...previous };
+              event.invalidated_stages!.forEach(id => { updated[id] = emptyStageState(); });
+              return updated;
+            });
+          }
           const artResult = await getArtifact(sessionId, stageId);
-          if (isBackgroundItemRegeneration) {
-            updateStageState(stageId, { artifact: artResult.artifact });
+          if (stages.find(stage => stage.id === stageId)?.options?.commerce_video) {
+            const snapshot = await getProjectStatus(sessionId);
+            setGlobalStatusMap(snapshot.status || {});
+            updateStageState(stageId, { artifact: artResult.artifact, error: null, status: (snapshot.status[stageId] || 'waiting') as StageStatus,
+              progressMessage: artResult.artifact?.validation_errors?.join('；') || '检查完成' });
+          } else if (isBackgroundItemRegeneration) {
+            updateStageState(stageId, { artifact: artResult.artifact, error: null });
           } else {
-            updateStageState(stageId, { artifact: artResult.artifact, status: 'waiting' });
+            updateStageState(stageId, { artifact: artResult.artifact, error: null, status: 'waiting' });
           }
         } else if (event.type === 'error') {
-          console.error('Intervention error:', event.content);
+          showInterventionError(event.content || '处理失败，请稍后重试');
         }
       }
     } catch (error: any) {
-      console.error('Intervention error:', error);
+      showInterventionError(error?.message || '请求失败，请检查服务连接后重试');
     } finally {
       if (!isBackgroundItemRegeneration) {
         setIsRunning(false);
@@ -971,6 +1030,15 @@ export default function WorkflowPanel() {
 
       // 服务端持久化
       await saveSelections(sessionId, stageId, patch);
+      if (stages.find(stage => stage.id === stageId)?.options?.commerce_video) {
+        const snapshot = await getProjectStatus(sessionId);
+        setGlobalStatusMap(snapshot.status || {});
+        setStageStates(previous => Object.fromEntries(stageOrder.map(id => [id, { ...previous[id],
+          status: (snapshot.status[id] || 'pending') as StageStatus, artifact: snapshot.artifacts?.[id] || null,
+          progress: snapshot.status[id] === 'pending' ? 0 : 100,
+        }])));
+        return;
+      }
       // 保存成功后标记为已完成，顶栏显示对勾
       updateStageState(stageId, { status: 'completed' });
 
@@ -1208,6 +1276,8 @@ export default function WorkflowPanel() {
         setProjectParams({
           scenario: status.scenario || s.scenario,
           idea: s.idea || s.user_textbox_input || '',
+          brief_values: s.brief_values || {},
+          reference_image: s.reference_image,
           style: s.style || '',
           video_ratio: s.video_ratio || '16:9',
           video_resolution: s.video_resolution || '720P',
@@ -1349,7 +1419,7 @@ export default function WorkflowPanel() {
     if (!activeStage) return null;
     // 按阶段定义选择组件：自定义阶段 → GenericStage；内置阶段 → 按 type 选专用组件
     const stageDef = stages.find(st => st.id === activeStage);
-    const Component = isCustomStage(stageDef)
+    const Component = stageDef?.options?.commerce_video_view ? CommerceVideoPlanStage : stageDef?.options?.commerce_view ? CommercePlanStage : isCustomStage(stageDef)
       ? GenericStage
       : STAGE_COMPONENTS[stageDef?.type || activeStage];
     if (!Component) return null;
@@ -1361,7 +1431,10 @@ export default function WorkflowPanel() {
     const hasSubsequentExecution = stageOrder.slice(idx + 1).some(
       s => stageStates[s]?.status && stageStates[s].status !== 'pending'
     );
-    const showConfirm = !hasSubsequentExecution;
+    // 最后一个阶段完成后没有下一步，不能再提供“确认并继续”。
+    // waiting 时保留确认，以便后端完成最后一次验收与状态流转。
+    const isFinalStageCompleted = idx === stageOrder.length - 1 && state.status === 'completed';
+    const showConfirm = !hasSubsequentExecution && !isFinalStageCompleted;
 
     // 计算是否有待生成的项（阶段2、4、5）
     let hasPendingItems = false;
@@ -1406,6 +1479,20 @@ export default function WorkflowPanel() {
         onIntervene={(mods: Record<string, any>) => handleIntervene(activeStage, mods)}
         onRegenerate={() => handleRegenerate(activeStage)}
         onUpdateArtifact={(patch: Record<string, any>) => handleUpdateArtifact(activeStage, patch)}
+        onSessionUpdate={(snapshot: import('@/lib/workflowApi').ProjectStatus) => {
+          setProjectParams(previous => previous ? { ...previous, ...snapshot.meta } : previous);
+          setHistory(previous => previous.map(item => item.id === snapshot.session_id ? { ...item,
+            idea: (snapshot.artifacts?.script_generation?.title || item.idea).slice(0, 60),
+            stages: snapshot.status, status: 'waiting',
+          } : item));
+          setGlobalStatusMap(snapshot.status);
+          setStageStates(previous => Object.fromEntries(stageOrder.map(id => [id, {
+            ...previous[id], status: (snapshot.status[id] || 'pending') as StageStatus,
+            artifact: snapshot.artifacts?.[id] || null, error: null,
+            progress: snapshot.status[id] === 'pending' ? 0 : 100,
+            progressMessage: snapshot.status[id] === 'pending' ? '等待上一步' : snapshot.status[id] === 'waiting' ? '等待确认' : '已完成',
+          }])));
+        }}
         onSaveSelections={(selections: Record<string, any>) => handleSaveSelections(activeStage, selections)}
         showConfirm={showConfirm}
         isRunning={effectiveIsRunning}
@@ -1424,8 +1511,10 @@ export default function WorkflowPanel() {
   const showHome = activeStage === null;
 
   return (
-    <div className="flex h-screen w-full min-w-0 flex-col bg-gray-50/50">
+    <div className="flex h-dvh min-h-0 w-full min-w-0 flex-col bg-gray-50/50">
       <TopBar
+        showTextToImage={stages.some(st => st.type === 'character_design' && !st.options?.commerce_video_view)}
+        showAIImageModels={!(stages.some(st => st.options?.commerce_view) && projectParams?.brief_values?.production_mode === 'original')}
         activeStage={activeStage}
         stages={stages}
         stageStatuses={stageStatuses}
@@ -1442,7 +1531,7 @@ export default function WorkflowPanel() {
         showVideoModels={stages.length === 0 || stages.some(st => st.type === 'video_generation')}
       />
 
-      <main className="flex-1 min-w-0 overflow-hidden">
+      <main className="flex-1 min-h-0 min-w-0 overflow-hidden">
         {showHome ? (
           <HomePage
             onStartProject={handleStartProject}

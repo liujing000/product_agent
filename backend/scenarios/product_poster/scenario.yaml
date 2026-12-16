@@ -1,53 +1,121 @@
-# 商品海报（纯图像）：只用 4 个阶段，到「海报生成」就结束，不需要视频模型。
-# 演示如何裁剪阶段：海报文案(script) → 商品设定(character) → 版式规划(storyboard) → 海报生成(reference)。
-# 剧本里的每一“场”就是一张海报，参考图阶段直接产出最终海报。
-name: 商品海报
-tagline: 输入商品卖点，生成一组电商海报
-description: 纯图像场景，适合电商主图、详情页、社交媒体种草图。每一场脚本对应一张海报，商品四视图保证多张海报中的商品外观一致，海报可包含主标题和卖点文字。
+name: 商品主图与卖点图
+tagline: 突出商品与已确认卖点，制作一组主图
+description: 制作一组 3–4 张商品主图、卖点图与使用场景图，突出商品外观和已确认特性；不承担完整详情页或促销活动策划。
 category: image
-order: 50
-
+order: 10
 defaults:
   style: realistic
-  video_ratio: "3:4"      # 图像场景中即海报比例
-  episodes: 1             # 1 集 = 1 组海报
-
+  video_ratio: '1:1'
+  episodes: 1
+  video_resolution: 1080P
 ui:
-  hero_title: 写下卖点，生成一组商品海报
-  hero_subtitle: 每组 3-4 张，涵盖主视觉、卖点特写和使用场景；在「商品设定」阶段可上传真实商品图
+  brief_title: 商品资料
+  brief_intro: 以下为商家提供的商品资料。只使用明确提供的事实；空白或未提供的能力、价格、认证、优惠和承诺不得补写。
+  brief_fields:
+  - id: product_name
+    label: 商品名称
+    placeholder: 例如：燕麦白陶瓷马克杯
+  - id: specifications
+    label: 规格与外观
+    placeholder: 例如：350ml，陶瓷，燕麦白，哑光釉面
+  - id: selling_points
+    label: 已确认的卖点
+    placeholder: 只填写有依据的特性；不确定的功能请留空
+  - id: audience
+    label: 目标人群与用途
+    placeholder: 例如：居家下午茶、朋友送礼
+  - id: channel
+    label: 主图使用位置
+    type: select
+    options:
+    - value: 商品列表与首图
+      label: 商品列表与首图
+    - value: 社交渠道图文介绍
+      label: 社交渠道图文介绍
+  - id: production_mode
+    label: 图片制作方式
+    type: select
+    options:
+    - value: mixed
+      label: 优先保真：原图排版＋1张AI场景图
+    - value: original
+      label: 快速排版：全部使用原图（不调用生图）
+    - value: ai
+      label: AI布景：逐张重绘场景（耗时较长）
+  reference_image_label: 上传商品实图
+  reference_image_hint: 必填，上传单个商品的清晰实图。原图排版保留照片和原背景；AI 场景图只以此图为商品依据。透明 PNG 可保留透明区域。不生成不存在的背面或内部细节。
+  requirements_label: 主图补充要求
+  hero_title: 突出商品与已确认卖点，制作一组主图
+  hero_subtitle: 上传实图 → 核对资料 → 策划 3 张图片 → 制作与验收
   placeholder: 例如：一款北欧风陶瓷马克杯，哑光釉面，有雾蓝和燕麦白两色，主打下午茶氛围和送礼……
   episodes_label: 组数
   examples:
-    - title: 陶瓷马克杯
-      description: 北欧风下午茶
-      idea: 一款北欧风陶瓷马克杯，350ml，哑光釉面，有雾蓝和燕麦白两色，主打下午茶氛围感和闺蜜送礼。
-    - title: 运动跑鞋
-      description: 轻量回弹
-      idea: 一款轻量缓震跑鞋，鞋面透气网布，白色配荧光绿鞋底，主打城市夜跑和 200 克超轻重量。
-    - title: 香薰蜡烛
-      description: 睡前放松仪式
-      idea: 一款大豆蜡香薰蜡烛，琥珀色玻璃杯，雪松与佛手柑香调，主打睡前放松和卧室氛围。
-    - title: 新茶上市
-      description: 春茶限定礼盒
-      idea: 春季限定的明前龙井礼盒，竹编外盒配青瓷茶罐，主打春茶上新、清香鲜爽和商务送礼。
-
-stages:
+  - title: 陶瓷马克杯
+    description: 北欧风下午茶
+    idea: 一款北欧风陶瓷马克杯，350ml，哑光釉面，有雾蓝和燕麦白两色，主打下午茶氛围感和闺蜜送礼。
+  - title: 运动跑鞋
+    description: 轻量回弹
+    idea: 一款轻量缓震跑鞋，鞋面透气网布，白色配荧光绿鞋底，主打城市夜跑和 200 克超轻重量。
+  - title: 香薰蜡烛
+    description: 睡前放松仪式
+    idea: 一款大豆蜡香薰蜡烛，琥珀色玻璃杯，雪松与佛手柑香调，主打睡前放松和卧室氛围。
+  - title: 新茶上市
+    description: 春茶限定礼盒
+    idea: 春季限定的明前龙井礼盒，竹编外盒配青瓷茶罐，主打春茶上新、清香鲜爽和商务送礼。
+  reference_image_required: true
+  workflow_summary: 固定3张：商品主图＋核心卖点图＋使用场景图。默认仅场景图调用AI，其余保留原图排版。
+  legacy_stages:
   - type: script_generation
-    name: 海报文案
+    name: 主图文案
     short_name: 文案
-    description: 规划一组海报：每张的画面、主标题和卖点文字
-    options:
-      min_episode_lines: 6
-      max_episode_lines: 12
   - type: character_design
+    agent: scenarios.ecommerce_ad.agents:CommerceCharacterDesigner
     name: 商品设定
     short_name: 商品
-    description: 生成商品四视图和海报背景场景，可上传真实商品图替换
+    options:
+      commerce_assets: true
   - type: storyboard
-    name: 版式规划
-    short_name: 版式
-    description: 确定每张海报的构图和元素位置
+    name: 画面规划
+    short_name: 画面
+    options:
+      image_workflow: true
   - type: reference_generation
-    name: 海报生成
-    short_name: 海报
-    description: 生成最终海报图片，可逐张重新生成并挑选
+    name: 成图生成
+    short_name: 成图
+    agent: scenarios.ecommerce_ad.agents:CommerceReferenceGenerator
+    options:
+      commerce_assets: true
+      image_workflow: true
+stages:
+- type: script_generation
+  agent: scenarios.commerce_images.agents:ProductBriefAgent
+  name: 商品资料确认
+  short_name: 资料
+  description: 核对实图、商品事实和制作方式，不调用模型生成虚构参数
+  options:
+    commerce_view: brief
+    model_fields: []
+- type: storyboard
+  agent: scenarios.commerce_images.agents:ImagePlanAgent
+  name: 整组图片策划
+  short_name: 策划
+  description: 固定3张：商品主图＋核心卖点图＋使用场景图。默认仅场景图调用AI，其余保留原图排版。
+  options:
+    commerce_view: plan
+    image_workflow: true
+    detail: false
+    model_fields:
+    - llm_model
+- type: reference_generation
+  agent: scenarios.commerce_images.agents:CommerceImageGenerator
+  name: 主图与卖点图制作
+  short_name: 成图
+  description: 按确认的策划制作图片：原图等比保留，中文确定性排版；AI场景图单独验收商品一致性。不合格最多重试一次。
+  options:
+    image_workflow: true
+    commerce_assets: true
+    model_fields:
+    - image_it2i_model
+    - vlm_model
+    skip_models_when:
+      production_mode: original

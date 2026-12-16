@@ -9,22 +9,31 @@ import asyncio
 import copy
 import json
 import logging
+import math
 import os
 import re
 import shutil
 import threading
 import time
 from datetime import datetime
+from dataclasses import asdict, replace
 from typing import Any, Callable, Dict, List, Optional, Set
 
 from config import settings
-from core.scenarios import Scenario, ScenarioRegistry
+from core.scenarios import Scenario, ScenarioRegistry, parse_scenario
 from core.stages import STAGE_ORDER, WorkflowStage, build_agent_factories
 
 logger = logging.getLogger(__name__)
 ARTIFACT_IMAGE_LIMIT = 25 * 1024 * 1024
 UPLOAD_CHUNK_SIZE = 1024 * 1024
 SAFE_ARTIFACT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+
+
+def _stage_snapshot(stage):
+    definition = asdict(stage)
+    if definition.get("type") == "custom":
+        definition.pop("type")
+    return definition
 
 
 SESSION_META_KEYS = (
@@ -183,6 +192,7 @@ class WorkflowEngine:
             state.started_at = datetime.now()
             state.meta = copy.deepcopy(meta)
             state.meta["scenario"] = state.scenario_id
+            state.meta["workflow_stages"] = [_stage_snapshot(stage) for stage in self.scenario_for(state).stages]
             state.updated_at = datetime.now()
             try:
                 self.save_session_to_disk(session_id, meta)
@@ -230,6 +240,35 @@ class WorkflowEngine:
             state.updated_at = datetime.now()
             self.save_session_to_disk(session_id)
             return {"status": "ok", "meta": copy.deepcopy(state.meta)}
+
+    def replace_stage_inputs(self, session_id: str, stage: str, meta_updates: Dict[str, Any], artifact: Dict[str, Any]) -> Dict[str, Any]:
+        """原子保存修正后的输入，将依赖这些输入的后续阶段重置为待执行。"""
+        with self._state_lock:
+            state = self.get_state(session_id)
+            if not state or stage not in state.stage_ids:
+                raise KeyError("项目或阶段不存在")
+            has_running_item = any(item.get("status") == "running" for art in state.artifacts.values() if isinstance(art, dict)
+                for key in ("characters", "settings", "scenes", "clips") for item in art.get(key, []) if isinstance(item, dict))
+            if session_id in self._active_sessions or "running" in state.status.values() or has_running_item:
+                raise RuntimeError("项目正在制作，请停止或等待完成后再修改资料")
+            backup = copy.deepcopy(state.__dict__)
+            try:
+                state.meta.update(copy.deepcopy(meta_updates))
+                state.artifacts[stage] = copy.deepcopy(artifact)
+                state.status[stage] = "waiting"
+                state.current_stage = stage
+                state.error = None
+                state.stage_progress.pop(stage, None)
+                for next_stage in state.stage_ids[state.stage_ids.index(stage) + 1:]:
+                    state.artifacts.pop(next_stage, None)
+                    state.stage_progress.pop(next_stage, None)
+                    state.status[next_stage] = "pending"
+                state.updated_at = datetime.now()
+                self.save_session_to_disk(session_id)
+            except Exception:
+                state.__dict__.update(backup)
+                raise
+            return self.get_status_snapshot(session_id)
 
     def prepare_stage_execution(self, session_id: str, stage: str, body: Dict[str, Any]) -> tuple[WorkflowState, Dict[str, Any]]:
         """Build stage input from current meta/artifacts without exposing mutable state to routers."""
@@ -355,6 +394,9 @@ class WorkflowEngine:
         scenario = self.scenarios.get(state.scenario_id)
         if scenario is None:
             scenario = self.scenarios.resolve(None, settings.DEFAULT_SCENARIO)
+        snapshot = state.meta.get("workflow_stages")
+        if snapshot:
+            return replace(scenario, stages=parse_scenario({"stages": snapshot}, scenario.id).stages)
         return scenario
 
     def resolve_scenario(self, scenario_id: Optional[str]) -> Scenario:
@@ -367,10 +409,24 @@ class WorkflowEngine:
         except KeyError:
             logger.warning("Session %s references unknown scenario %r; using default", session_id, meta.get("scenario"))
             scenario = self.resolve_scenario(None)
-        return WorkflowState(session_id, scenario.id, scenario.stage_ids)
+        snapshot = (meta or {}).get("workflow_stages")
+        ids = parse_scenario({"stages": snapshot}, scenario.id).stage_ids if snapshot else scenario.stage_ids
+        return WorkflowState(session_id, scenario.id, ids)
 
     def _state_from_disk(self, data: Dict[str, Any]) -> WorkflowState:
         meta = _extract_session_meta(data)
+        if not meta.get("scenario"):
+            # 无场景字段的旧会话属于原始工作流，不能随新建默认值变化而迁移。
+            meta["scenario"] = self.scenarios.default_id()
+        # 未保存阶段快照的历史会话，按场景声明的旧阶段签名恢复，不能强迁移到新流程。
+        scenario = self.scenarios.get(meta.get("scenario")) or self.resolve_scenario(None)
+        if not meta.get("workflow_stages"):
+            old = scenario.ui.get("legacy_stages")
+            loaded_keys = set(data.get("status", {})) if isinstance(data.get("status"), dict) else set(data.get("artifacts", {}))
+            if old and loaded_keys == {stage.get("type") or stage.get("id") for stage in old}:
+                meta["workflow_stages"] = old
+            else:
+                meta["workflow_stages"] = [_stage_snapshot(stage) for stage in scenario.stages]
         state = self._new_state(data.get("session_id", ""), meta)
         state.current_stage = str(data.get("current_stage") or WorkflowStage.INIT.value)
 
@@ -630,6 +686,19 @@ class WorkflowEngine:
             - 如果列表项存在 selected 为空的情况: waiting
             - 如果列表项全部已选择(或不需要选择): completed
         """
+        # 可选的逐版本验收契约由场景 Agent 提供，避免合并历史选择时复活未合格图片。
+        for artifact in state.artifacts.values():
+            if not isinstance(artifact, dict) or not artifact.get("quality_control"):
+                continue
+            for key in ("characters", "settings", "scenes", "clips"):
+                for item in artifact.get(key, []):
+                    passed = item.get("accepted_versions", [])
+                    item["versions"] = [path for path in item.get("versions", []) if path in passed]
+                    if item.get("selected") not in passed:
+                        item["selected"] = passed[-1] if passed else ""
+                    if item.get("status") not in {"running", "pending"} or item.get("selected"):
+                        item["status"] = "done" if item.get("selected") else "failed"
+
         for s_val in state.stage_ids:
             # 如果当前阶段正在运行，不自动覆盖其为 completed/waiting (除非它目前是空)
             current_s_status = state.status.get(s_val, "pending")
@@ -642,7 +711,7 @@ class WorkflowEngine:
                 continue
             
             # 检查是否有待处理的“空数据占位”
-            has_pending = False
+            has_pending = art.get("ready_for_confirmation") is False
             
             if s_val == "character_design":
                 chars = art.get("characters", [])
@@ -664,7 +733,9 @@ class WorkflowEngine:
                     has_pending = True
             
             if has_pending:
-                state.status[s_val] = "waiting"
+                # 上游同步的占位项尚未执行，不能被误认为“已开始的后续阶段”。
+                untouched = current_s_status == "pending" and s_val != state.current_stage and not state.stage_progress.get(s_val)
+                state.status[s_val] = "pending" if untouched else "waiting"
             else:
                 # 已经有数据且没有 pending 项，标记为完成
                 state.status[s_val] = "completed"
@@ -749,6 +820,10 @@ class WorkflowEngine:
                     continue
                 current_versions = current.get("versions") if isinstance(current.get("versions"), list) else []
                 item_versions = item.get("versions") if isinstance(item.get("versions"), list) else []
+                if payload.get("quality_control"):
+                    # 验收阶段可能主动删除失败候选，不能按历史版本数量保留旧结果。
+                    by_id[item_id] = {**current, **copy.deepcopy(item)}
+                    continue
                 merged_versions = WorkflowEngine._merge_asset_versions(current_versions, item_versions)
                 if len(item_versions) > len(current_versions):
                     merged_item = {**current, **copy.deepcopy(item)}
@@ -810,6 +885,12 @@ class WorkflowEngine:
             raise ValueError(f"Stage {stage!r} is not part of scenario {state.scenario_id!r}")
         scenario = self.scenario_for(state)
 
+        from core.cost_policy import assert_model_call_allowed
+        for field in scenario.required_model_fields(input_data.get("brief_values") or state.meta.get("brief_values")):
+            model = input_data.get(field) or state.meta.get(field)
+            if model:
+                assert_model_call_allowed(model, web_search=bool(input_data.get("web_search", state.meta.get("web_search"))))
+
         with self._state_lock:
             input_data["_session_meta"] = copy.deepcopy(state.meta)
             input_data["_session_artifacts"] = copy.deepcopy(state.artifacts)
@@ -851,7 +932,23 @@ class WorkflowEngine:
                 return
             stage_key = stage
             if data.get("assets_preview"):
-                state.artifacts[stage_key] = copy.deepcopy(data["assets_preview"])
+                if background_item_regeneration:
+                    targets = self._background_regeneration_targets(stage, intervention)
+                    state.artifacts[stage_key] = self._merge_item_regeneration_payload(
+                        state.artifacts.get(stage_key, {}), data["assets_preview"], list(targets), targets,
+                    )
+                    # 初次单镜头生成时补齐尚未建立的镜头卡片，但不能覆盖已有非目标镜头。
+                    for item_key in targets:
+                        items = state.artifacts[stage_key].setdefault(item_key, [])
+                        known = {item.get("id") for item in items if isinstance(item, dict)}
+                        for item in data["assets_preview"].get(item_key, []):
+                            if isinstance(item, dict) and item.get("id") not in known:
+                                items.append(copy.deepcopy(item))
+                                known.add(item.get("id"))
+                        order = {item.get("id"): i for i, item in enumerate(data["assets_preview"].get(item_key, [])) if isinstance(item, dict)}
+                        items.sort(key=lambda item: order.get(item.get("id"), len(order)))
+                else:
+                    state.artifacts[stage_key] = copy.deepcopy(data["assets_preview"])
 
             asset_update = data.get("asset_complete")
             if not isinstance(asset_update, dict):
@@ -862,6 +959,10 @@ class WorkflowEngine:
             item_id = asset_update.get("id")
             if not item_type or not item_id:
                 return
+            if background_item_regeneration:
+                targets = self._background_regeneration_targets(stage, intervention)
+                if item_type not in targets or item_id not in targets[item_type]:
+                    return
 
             items = artifact.setdefault(item_type, [])
             if not isinstance(items, list):
@@ -874,6 +975,11 @@ class WorkflowEngine:
                     if item.get("selected") and next_status in {"done", "failed"}:
                         next_status = "done"
                     item["status"] = next_status
+                    for field in ("transfer_phase", "preview_url"):
+                        if next_status in {"done", "failed"}:
+                            item.pop(field, None)
+                        elif field in asset_update:
+                            item[field] = asset_update[field]
                     if "selected" in asset_update:
                         item["selected"] = self._selected_after_asset_update(
                             item.get("selected"),
@@ -884,6 +990,10 @@ class WorkflowEngine:
                             item.get("versions"),
                             asset_update.get("versions"),
                         )
+                    if "accepted_versions" in asset_update:
+                        item["accepted_versions"] = self._merge_asset_versions(item.get("accepted_versions"), asset_update["accepted_versions"])
+                    if "evaluation" in asset_update:
+                        item["evaluation"] = copy.deepcopy(asset_update["evaluation"])
                     return
 
             items.append({
@@ -891,6 +1001,9 @@ class WorkflowEngine:
                 "status": asset_update.get("status", "done"),
                 "selected": asset_update.get("selected", ""),
                 "versions": asset_update.get("versions", []),
+                **({"accepted_versions": asset_update["accepted_versions"]} if "accepted_versions" in asset_update else {}),
+                "transfer_phase": asset_update.get("transfer_phase", ""),
+                "preview_url": asset_update.get("preview_url", ""),
             })
 
         def wrapped_progress_callback(phase: str, step: str, percent: float, data: dict = None):
@@ -949,6 +1062,12 @@ class WorkflowEngine:
             requires_intervention = result.get("requires_intervention", False)
 
             with self._state_lock:
+                downstream = state.stage_ids[state.stage_ids.index(stage) + 1:]
+                for invalidated in result.get("invalidate_stages", []):
+                    if invalidated in downstream:
+                        state.artifacts.pop(invalidated, None)
+                        state.stage_progress.pop(invalidated, None)
+                        state.status[invalidated] = "pending"
                 # 根据阶段类型处理数据持久化和同步逻辑
                 if stage == WorkflowStage.SCRIPT_GENERATION:
                     if requires_intervention:
@@ -1070,6 +1189,12 @@ class WorkflowEngine:
                     "current_status": "running",
                 }
 
+            artifact = state.artifacts.get(current_stage_str, {})
+            if artifact.get("ready_for_confirmation") is False:
+                return {"status": "waiting", "message": "；".join(artifact.get("validation_errors") or ["请先解决当前方案的校验问题"]), "current_status": "waiting"}
+            if artifact.get("quality_control") and state.status.get(current_stage_str) == "waiting":
+                return {"status": "waiting", "message": "存在未通过验收的素材，请重新生成或上传确认过的素材", "current_status": "waiting"}
+
             # 状态转换逻辑：
             # - waiting 或 completed: 用户确认后直接进入下一阶段
             # 如果是 waiting，可能需要阻止进入下一阶段，除非业务允许强制通过
@@ -1104,14 +1229,42 @@ class WorkflowEngine:
 
     # ──────────── Artifact 统一管理 ────────────
 
+    def _media_edit_policy(self, state, stage):
+        definition = self.scenario_for(state).stage(stage)
+        return bool(definition and definition.options.get("invalidate_downstream_on_edit"))
+
+    def _invalidate_edited_media(self, state, stage, before):
+        """场景可选的媒体编辑契约：改提示词后旧结果不能冒充新结果。"""
+        if not self._media_edit_policy(state, stage):
+            return
+        changed = False
+        for key in ("scenes", "clips"):
+            previous = {item.get("id"): item for item in before.get(key, [])}
+            for item in state.artifacts.get(stage, {}).get(key, []):
+                old = previous.get(item.get("id"), {})
+                if old and old.get("description") != item.get("description"):
+                    item["historical_versions"] = item.get("versions", [])
+                    item.update(selected="", versions=[], accepted_versions=[], status="pending")
+                    changed = True
+                elif old.get("selected") != item.get("selected"):
+                    changed = True
+        if changed:
+            for downstream in state.stage_ids[state.stage_ids.index(stage) + 1:]:
+                state.artifacts.pop(downstream, None)
+                state.stage_progress.pop(downstream, None)
+                state.status[downstream] = "pending"
+
     def update_artifact(self, session_id: str, stage: str, body: Dict[str, Any]) -> Dict[str, Any]:
         """Apply a user edit to an artifact, then recalculate and persist state."""
         with self._state_lock:
             state = self.get_state(session_id)
             if not state:
                 raise KeyError(f"Session not found: {session_id}")
-
+            if self._media_edit_policy(state, stage) and "running" in state.status.values():
+                raise RuntimeError("项目正在制作，请停止或等待完成后再修改媒体素材")
+            before = copy.deepcopy(state.artifacts.get(stage, {}))
             self._apply_artifact_update(state, stage, body if isinstance(body, dict) else {})
+            self._invalidate_edited_media(state, stage, before)
             self._recalculate_all_statuses(state)
             self.save_session_to_disk(session_id)
             return {
@@ -1313,6 +1466,10 @@ class WorkflowEngine:
             if not state:
                 raise KeyError(f"Session not found: {session_id}")
 
+            if self._media_edit_policy(state, stage) and "running" in state.status.values():
+                raise RuntimeError("项目正在制作，请停止或等待完成后再更换素材")
+            before = copy.deepcopy(state.artifacts.get(stage, {}))
+
             cfg = self._upload_item_config(stage, item_type, item_id)
             absolute_path, relative_path = self._next_upload_path(session_id, cfg, ext)
             try:
@@ -1352,6 +1509,11 @@ class WorkflowEngine:
             target["selected"] = relative_path
             target["status"] = "done"
 
+            if artifact.get("quality_control"):
+                target.setdefault("accepted_versions", []).append(relative_path)
+                target.setdefault("version_reviews", {})[relative_path] = {"source": "user_upload", "is_acceptable": True}
+
+            self._invalidate_edited_media(state, stage, before)
             self._recalculate_all_statuses(state)
             self.save_session_to_disk(session_id)
             return {
@@ -1433,7 +1595,15 @@ class WorkflowEngine:
                 data["current_stage"] = state.current_stage
                 data["status"] = state.status
                 # 这里的 state.artifacts 应该是已经经过 _sync_artifacts_cross_stages 处理的最新的内存对象
-                data["artifacts"] = state.artifacts
+                data["artifacts"] = copy.deepcopy(state.artifacts)
+                # 供应商临时签名链接仅用于运行中预览，恢复记录保存在私有下载任务目录。
+                for artifact in data["artifacts"].values():
+                    if not isinstance(artifact, dict):
+                        continue
+                    for key in ("characters", "settings", "scenes"):
+                        for item in artifact.get(key, []):
+                            if isinstance(item, dict):
+                                item.pop("preview_url", None)
                 data["stage_progress"] = state.stage_progress
                 data["error"] = state.error
                 data["updated_at"] = state.updated_at.timestamp() if isinstance(state.updated_at, datetime) else time.time()
@@ -1661,10 +1831,19 @@ class WorkflowEngine:
                         or ""
                     )
                     updated_at = state.updated_at
-                    if isinstance(updated_at, datetime):
-                        date_value = updated_at.timestamp()
-                    else:
-                        date_value = updated_at or 0
+                    # 历史文件可能使用数字时间戳或 ISO 日期；单条日期异常不能阻断整个列表。
+                    try:
+                        if isinstance(updated_at, datetime):
+                            date_value = updated_at.timestamp()
+                        else:
+                            try:
+                                date_value = float(updated_at or 0)
+                            except (TypeError, ValueError):
+                                date_value = datetime.fromisoformat(str(updated_at).replace("Z", "+00:00")).timestamp()
+                        if not math.isfinite(date_value):
+                            date_value = 0
+                    except (ValueError, TypeError, OverflowError, OSError):
+                        date_value = 0
                     sessions.append({
                         "id": sid,
                         "title": title,

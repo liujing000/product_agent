@@ -21,13 +21,14 @@ type Field = {
   options?: Array<{ id: string; label: string }> | ProviderGroup[];
 };
 
-type ModelSelectKey = 'llm' | 'vlm' | 'image_it2i' | 'image_t2i' | 'video_first_frame' | 'video_start_end' | 'video_reference';
+type ModelSelectKey = 'llm' | 'vlm' | 'image_it2i' | 'image_t2i' | 'video' | 'video_first_frame' | 'video_start_end' | 'video_reference';
 
 const EMPTY_MODEL_SELECTS: Record<ModelSelectKey, ProviderGroup[]> = {
   llm: [],
   vlm: [],
   image_it2i: [],
   image_t2i: [],
+  video: [],
   video_first_frame: [],
   video_start_end: [],
   video_reference: [],
@@ -126,12 +127,13 @@ const GROUPS: Array<{ title: string; description: string; fields: Field[] }> = [
   },
   {
     title: 'Default Models',
-    description: '主流程和 Pipeline 使用的默认模型。',
+    description: '带货短视频按首帧、首尾帧或参考图模式选模型。通用视频目录另包含纯文生视频及视频编辑模型，须提供对应类型的输入；免费额度以百炼账户为准。',
     fields: [
       { path: 'models.llm', label: 'llm 文本模型', type: 'select', options: [] },
       { path: 'models.vlm', label: 'vlm 视觉语言模型', type: 'select', options: [] },
       { path: 'models.image_it2i', label: 'image_it2i 图生图模型', type: 'select', options: [] },
       { path: 'models.image_t2i', label: 'image_t2i 文生图模型', type: 'select', options: [] },
+      { path: 'models.video', label: 'video 通用视频模型目录（含文生视频、视频编辑）', type: 'select', options: [] },
       { path: 'models.video_first_frame', label: 'video_first_frame 首帧生视频模型', type: 'select', options: [] },
       { path: 'models.video_start_end', label: 'video_start_end 首尾帧生视频模型', type: 'select', options: [] },
       { path: 'models.video_reference', label: 'video_reference 参考图生视频模型', type: 'select', options: [] },
@@ -225,14 +227,16 @@ export default function SettingsPage() {
       fetchVideoModelGroupsByAbility('first_frame_i2v'),
       fetchVideoModelGroupsByAbility('start_end_frame_i2v'),
       fetchVideoModelGroupsByAbility('reference_to_video'),
+      fetchModelGroupsByType('video'),
     ])
-      .then(([llm, vlm, imageIt2i, imageT2i, firstFrameVideo, startEndVideo, referenceVideo]) => {
+      .then(([llm, vlm, imageIt2i, imageT2i, firstFrameVideo, startEndVideo, referenceVideo, video]) => {
         if (cancelled) return;
         setModelSelects({
           llm,
           vlm,
           image_it2i: imageIt2i,
           image_t2i: imageT2i,
+          video,
           video_first_frame: firstFrameVideo,
           video_start_end: startEndVideo,
           video_reference: referenceVideo,
@@ -251,6 +255,7 @@ export default function SettingsPage() {
         if (field.path === 'models.vlm') return { ...field, options: modelSelects.vlm };
         if (field.path === 'models.image_it2i') return { ...field, options: modelSelects.image_it2i };
         if (field.path === 'models.image_t2i') return { ...field, options: modelSelects.image_t2i };
+        if (field.path === 'models.video') return { ...field, options: modelSelects.video };
         if (field.path === 'models.video_first_frame') return { ...field, options: modelSelects.video_first_frame };
         if (field.path === 'models.video_start_end') return { ...field, options: modelSelects.video_start_end };
         if (field.path === 'models.video_reference') return { ...field, options: modelSelects.video_reference };

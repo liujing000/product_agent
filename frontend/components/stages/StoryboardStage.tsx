@@ -9,6 +9,7 @@ import {
 import type { StageViewProps } from './types';
 import StageActions from './StageActions';
 import StageProgress from './StageProgress';
+import { imageWorkflowProgress, productViewLabel } from '@/lib/imageWorkflowCopy';
 
 // ─── 类型定义 ───
 
@@ -59,6 +60,7 @@ export default function StoryboardStage({
   hasNextStageStarted
 }: StageViewProps) {
   const artifactData = state.artifact;
+  const imageWorkflow = Boolean(stage?.options?.image_workflow);
   
   // 获取剧集数据 (新结构)
   const episodes: Episode[] = useMemo(() => {
@@ -184,7 +186,7 @@ export default function StoryboardStage({
           <div className="flex min-w-0 flex-col">
             <h2 className="text-lg font-semibold text-gray-800">{stage?.name || '分镜设计'}</h2>
             <p className="text-sm text-gray-500">
-              生成分段分镜脚本 (景别·时长·叙事内容) 以及指导性的视觉流转设计
+              {imageWorkflow ? (stage?.description || '逐张规划商品展示方式、背景与构图') : (stage?.description || '生成分段分镜脚本及视觉流转设计')}
             </p>
           </div>
 
@@ -193,18 +195,20 @@ export default function StoryboardStage({
               <div className="flex flex-wrap items-center min-h-12 gap-3 sm:gap-5 px-4 sm:px-5 py-2 bg-black/5 rounded-xl border border-black/10 shadow-sm">
                 <div className="flex items-center gap-2">
                   <Film className="w-3.5 h-3.5 text-neutral-900" />
-                  <span className="text-sm text-neutral-900 font-bold whitespace-nowrap">总计 {stats.episodes} 集</span>
+                  <span className="text-sm text-neutral-900 font-bold whitespace-nowrap">总计 {stats.episodes} {imageWorkflow ? '组' : '集'}</span>
                 </div>
                 <div className="w-px h-6 bg-black/15" />
                 <div className="flex items-center gap-2">
                   <Clapperboard className="w-3.5 h-3.5 text-neutral-900" />
-                  <span className="text-sm text-neutral-900 font-bold whitespace-nowrap">{stats.segments} 段分镜</span>
+                  <span className="text-sm text-neutral-900 font-bold whitespace-nowrap">{stats.segments} {imageWorkflow ? '张图片' : '段分镜'}</span>
                 </div>
+                {!imageWorkflow && <>
                 <div className="w-px h-6 bg-black/15" />
                 <div className="flex items-center gap-2 px-1">
                   <Clock className="w-3.5 h-3.5 text-neutral-900" />
                   <span className="text-sm text-neutral-900 font-black whitespace-nowrap">预计时长 {stats.duration}s</span>
                 </div>
+                </>}
               </div>
             )}
             
@@ -227,14 +231,14 @@ export default function StoryboardStage({
 
         {/* 进度提示 */}
         {isRunning && state.progress < 100 && (
-          <StageProgress message={state.progressMessage} progress={state.progress} color="violet" />
+          <StageProgress message={imageWorkflow ? imageWorkflowProgress(state.progressMessage) : state.progressMessage} progress={state.progress} color="violet" />
         )}
 
         {/* 主体内容 */}
         {!hasEpisodes && !isRunning && !isEditing ? (
           <div className="flex flex-col items-center justify-center py-20 text-gray-400">
             <Film className="w-12 h-12 text-gray-200 mb-4" />
-            <p className="text-xs">等待生成分镜剧本...</p>
+            <p className="text-xs">{imageWorkflow ? '等待规划商品图片...' : '等待生成分镜剧本...'}</p>
           </div>
         ) : isEditing && editMode === 'raw' ? (
           <div className="h-[500px] bg-gray-950 rounded-xl overflow-hidden border border-gray-800">
@@ -256,11 +260,11 @@ export default function StoryboardStage({
                   <div className="flex items-center justify-between py-2 px-1 border-b border-gray-100">
                     <div className="flex items-center gap-3">
                       <div className="w-1.5 h-6 bg-neutral-900 rounded-full" />
-                      <h3 className="text-base font-bold text-gray-800">第 {String(episode.episode_number)} 集：{episode.episode_title}</h3>
+                      <h3 className="text-base font-bold text-gray-800">第 {String(episode.episode_number)} {imageWorkflow ? '组' : '集'}：{episode.episode_title}</h3>
                     </div>
-                    <span className="text-[11px] text-neutral-900 font-medium bg-black/5 px-2.5 py-1 rounded-full border border-black/10 flex items-center gap-1 italic">
+                    {!imageWorkflow && <span className="text-[11px] text-neutral-900 font-medium bg-black/5 px-2.5 py-1 rounded-full border border-black/10 flex items-center gap-1 italic">
                       <Clock className="w-3 h-3" /> 总计 {epTotalTime}s
-                    </span>
+                    </span>}
                   </div>
 
                   {/* 二级：拍摄分段 */}
@@ -291,7 +295,7 @@ export default function StoryboardStage({
                               </div>
                             </div>
                           </div>
-                          <span className="text-xs font-black text-neutral-900 bg-black/5 px-2.5 py-1 rounded-full">{segment.total_duration}s</span>
+                          {!imageWorkflow && <span className="text-xs font-black text-neutral-900 bg-black/5 px-2.5 py-1 rounded-full">{segment.total_duration}s</span>}
                         </div>
 
                         {/* 三级：分镜表格 */}
@@ -300,9 +304,9 @@ export default function StoryboardStage({
                             <thead className="bg-gray-50/50 border-b border-gray-100">
                               <tr className="text-[12px] font-bold text-gray-500 uppercase tracking-wider">
                                 <th className="px-4 py-2 w-10 text-center">#</th>
-                                <th className="px-4 py-2 w-24 text-center">景别</th>
-                                <th className="px-4 py-2 w-20 text-center">时长</th>
-                                <th className="px-4 py-2">分镜内容描述</th>
+                                <th className="px-4 py-2 w-24 text-center">{imageWorkflow ? '展示方式' : '景别'}</th>
+                                {!imageWorkflow && <th className="px-4 py-2 w-20 text-center">时长</th>}
+                                <th className="px-4 py-2">{imageWorkflow ? '商品构图与画面说明' : '分镜内容描述'}</th>
                                 {isEditing && <th className="px-4 py-2 w-10"></th>}
                               </tr>
                             </thead>
@@ -319,13 +323,13 @@ export default function StoryboardStage({
                                           onChange={e => updateShotField(epIdx, segIdx, sIdx, 'shot_type', e.target.value)} 
                                           className="w-full bg-white border border-gray-200 rounded text-xs font-bold py-1 px-1 outline-none focus:ring-1 focus:ring-neutral-300"
                                         >
-                                          {Object.keys(SHOT_TYPE_DECOR).map(t => <option key={t} value={t}>{t}</option>)}
+                                          {Object.keys(SHOT_TYPE_DECOR).map(t => <option key={t} value={t}>{imageWorkflow ? productViewLabel(t) : t}</option>)}
                                         </select>
                                       ) : (
-                                        <span className={`px-2 py-0.5 rounded text-xs font-black ${decor.bg} ${decor.text}`}>{shot.shot_type}</span>
+                                        <span className={`px-2 py-0.5 rounded text-xs font-black ${decor.bg} ${decor.text}`}>{imageWorkflow ? productViewLabel(shot.shot_type) : shot.shot_type}</span>
                                       )}
                                     </td>
-                                    <td className="px-4 py-3 text-center">
+                                    {!imageWorkflow && <td className="px-4 py-3 text-center">
                                       {isEditing ? (
                                         <input 
                                           type="number" 
@@ -336,7 +340,7 @@ export default function StoryboardStage({
                                       ) : (
                                         <span className="text-xs font-mono text-gray-500">{shot.duration}s</span>
                                       )}
-                                    </td>
+                                    </td>}
                                     <td className="px-4 py-3">
                                       {isEditing ? (
                                         <textarea 
@@ -361,9 +365,9 @@ export default function StoryboardStage({
                               })}
                               {isEditing && (
                                 <tr>
-                                  <td colSpan={5} className="p-2">
+                                  <td colSpan={imageWorkflow ? 4 : 5} className="p-2">
                                     <button onClick={() => addShot(epIdx, segIdx)} className="w-full py-1.5 border border-dashed border-gray-100 rounded-lg text-gray-400 text-[10px] font-bold hover:bg-black/5 hover:text-neutral-700 transition-all flex items-center justify-center gap-1">
-                                      <Plus className="w-3 h-3" /> 插入新分镜点
+                                      <Plus className="w-3 h-3" /> {imageWorkflow ? '补充画面说明' : '插入新分镜点'}
                                     </button>
                                   </td>
                                 </tr>

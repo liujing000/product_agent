@@ -12,6 +12,7 @@ from prompts.loader import find_prompt_file, load_prompt_with_fallback
 logger = logging.getLogger(__name__)
 
 SESSION_PARAM_KEYS = [
+    "brief_values",
     "idea", "user_textbox_input", "style", "video_ratio", "video_resolution",
     "llm_model", "vlm_model",
     "image_t2i_model", "image_it2i_model", "video_model",

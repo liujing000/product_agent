@@ -1,7 +1,8 @@
 ﻿'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
-import { Settings2, Clock, ArrowRight, CheckCircle, Trash2, Globe, ListOrdered, Loader2, Film, ImageIcon } from 'lucide-react';
+import Image from 'next/image';
+import { Settings2, Clock, ArrowRight, ArrowUpRight, CheckCircle, Trash2, Globe, ListOrdered, Loader2, Film, ImageIcon, Layers3, Sparkles, SlidersHorizontal } from 'lucide-react';
 import clsx from 'clsx';
 import { brand } from '@/config/brand';
 import {
@@ -14,13 +15,15 @@ import {
 } from '@/config/models';
 import { fetchModelGroupsByType, fetchVideoModelGroupsByAbility } from '@/lib/modelRegistry';
 import { fetchScenarios, type Scenario } from '@/lib/workflowApi';
+import { composeScenarioIdea, initialScenario, visibleScenarios } from '@/lib/scenarioInput';
+import ScenarioBrief, { ScenarioFields, type ReferenceImage } from './ScenarioBrief';
+import { groupBriefFields } from '@/lib/briefLayout';
 
 const SCENARIO_STORAGE_KEY = `${brand.storagePrefix}.scenario`;
 
 /* 首页默认文案：场景未声明 ui 字段或场景列表加载失败时使用 */
-const DEFAULT_HERO_TITLE = 'Hi，一起聊聊你的创作想法';
-const DEFAULT_HERO_SUBTITLE = '从一句灵感开始，让 AI 陪你完成整部作品';
-const DEFAULT_PLACEHOLDER = '描述你的想法，输入一段故事、一个画面或一句灵感……';
+const PLATFORM_INTRO = '基于商品实图与真实资料，制作主图、卖点图、详情图与带货短视频。';
+const DEFAULT_PLACEHOLDER = '描述商品、已确认的卖点和想制作的内容……';
 
 function readStoredScenario(): string {
   try {
@@ -43,6 +46,8 @@ export interface ProjectParams {
   scenario?: string;
   idea: string;
   file_path?: string; // 上传的文件路径 (由后端返回的文件名)
+  reference_image?: string;
+  brief_values?: Record<string, string>;
   style: string;
   video_ratio: string;
   video_resolution: string;
@@ -86,19 +91,24 @@ function sessionStageIds(item: HistoryItem): string[] {
   return Object.keys(item.stages || {});
 }
 
-function isSessionDone(item: HistoryItem): boolean {
+export function isSessionDone(item: HistoryItem): boolean {
   const ids = sessionStageIds(item);
   const map = item.stages || {};
   return ids.length > 0 && ids.every(id => ["completed", "session_completed"].includes(map[id]));
 }
 
 /* 根据会话自己的阶段列表生成进度文本 */
-function stageProgressLabel(item: HistoryItem, scenario?: Scenario): { text: string; color: string } {
+export function stageProgressLabel(item: HistoryItem, scenario?: Scenario): { text: string; color: string } {
   const map = item.stages || {};
   const ids = sessionStageIds(item);
   const completed = ids.filter(id => ["completed", "session_completed"].includes(map[id]));
-  if (completed.length === 0) return { text: '未开始', color: 'text-gray-400' };
   if (isSessionDone(item)) return { text: '已完成', color: 'text-green-600' };
+  const values = ids.map(id => map[id]);
+  if (values.includes('running')) return { text: '生成中', color: 'text-neutral-900' };
+  if (values.includes('error')) return { text: '生成失败，请重试', color: 'text-neutral-900' };
+  if (values.includes('waiting')) return { text: '等待确认', color: 'text-neutral-900' };
+  if (values.includes('stopped')) return { text: '已停止', color: 'text-neutral-900' };
+  if (completed.length === 0) return { text: '未开始', color: 'text-gray-400' };
 
   const lastStageId = completed[completed.length - 1];
   const stageDef = scenario?.stages.find(s => s.id === lastStageId);
@@ -130,7 +140,16 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
   // 场景包
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [selectedScenarioId, setSelectedScenarioId] = useState('');
+  const [briefValues, setBriefValues] = useState<Record<string, string>>({});
+  const [referenceImage, setReferenceImage] = useState<ReferenceImage | null>(null);
+  const [imageUploading, setImageUploading] = useState(false);
+  useEffect(() => {
+    const previewUrl = referenceImage?.previewUrl;
+    return () => { if (previewUrl) URL.revokeObjectURL(previewUrl); };
+  }, [referenceImage?.previewUrl]);
+  const selectableScenarios = visibleScenarios(scenarios);
   const selectedScenario = scenarios.find(item => item.id === selectedScenarioId);
+  const briefGroups = groupBriefFields(selectedScenario?.ui?.brief_fields);
   // 场景未加载时按旧行为处理（需要视频模型）
   const requiresVideo = selectedScenario ? selectedScenario.requires_video_model : true;
   const showEpisodes = !selectedScenario
@@ -171,11 +190,13 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
       : selectedVideoMode === 'reference'
         ? selectedReferenceVideo
         : selectedFirstFrameVideo;
-  const modelConfigReady = Boolean(
-    selectedLLM && selectedVLM && selectedT2I && selectedI2I && selectedRatio && selectedResolution
-    && (!requiresVideo || activeVideoModel)
-  );
-  const canStart = Boolean((idea.trim() || uploadedFile) && modelConfigReady && !configLoading);
+  const originalOnly = selectedScenario?.stages.some(st => st.options?.commerce_view) && briefValues.production_mode === 'original';
+  const requiredModels = (selectedScenario?.required_model_fields || ['llm_model', 'vlm_model', 'image_t2i_model', 'image_it2i_model']).filter(key => !originalOnly || key === 'llm_model');
+  const modelValues: Record<string, string> = { llm_model: selectedLLM, vlm_model: selectedVLM, image_t2i_model: selectedT2I, image_it2i_model: selectedI2I };
+  const needsT2I = requiredModels.includes('image_t2i_model');
+  const modelConfigReady = Boolean(requiredModels.every(key => modelValues[key]) && selectedRatio && selectedResolution && (!requiresVideo || activeVideoModel));
+  const hasInput = Boolean(idea.trim() || uploadedFile || Object.values(briefValues).some(value => value.trim()));
+  const canStart = Boolean(hasInput && (!selectedScenario?.ui?.reference_image_required || referenceImage) && selectedScenario && modelConfigReady && !configLoading && !uploading && !imageUploading);
 
   useEffect(() => {
     let cancelled = false;
@@ -223,15 +244,15 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
         const videoMode = (generation.video_generation_mode || 'first_frame') as VideoGenerationMode;
         const selectedModel = videoMode === 'start_end_frame' ? startEndModel : videoMode === 'reference' ? referenceModel : firstFrameModel;
         // 视频模型是否必填取决于所选场景，这里只校验各场景共用的模型
-        if (!models.llm || !models.vlm || !models.image_t2i || !models.image_it2i) {
+        if (!models.llm) {
           throw new Error('backend/config.yaml 缺少主流程默认模型');
         }
         if (cancelled) return;
         setSelectedStyle(generation.style || 'realistic');
         setSelectedLLM(models.llm);
-        setSelectedVLM(models.vlm);
-        setSelectedT2I(models.image_t2i);
-        setSelectedI2I(models.image_it2i);
+        setSelectedVLM(models.vlm || '');
+        setSelectedT2I(models.image_t2i || '');
+        setSelectedI2I(models.image_it2i || '');
         setSelectedVideoMode(videoMode);
         setSelectedFirstFrameVideo(firstFrameModel);
         setSelectedStartEndVideo(startEndModel);
@@ -246,11 +267,16 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
         if (!cancelled && list && list.scenarios.length > 0) {
           setScenarios(list.scenarios);
           const stored = readStoredScenario();
-          const initial = list.scenarios.find(item => item.id === stored)
-            || list.scenarios.find(item => item.id === list.default)
-            || list.scenarios[0];
-          setSelectedScenarioId(initial.id);
-          applyScenarioDefaults(initial);
+          const initial = initialScenario(list.scenarios, stored, list.default);
+          if (initial) {
+            setSelectedScenarioId(initial.id);
+            applyScenarioDefaults(initial);
+            writeStoredScenario(initial.id);
+          } else {
+            setConfigError('当前没有可创建的场景，请检查场景配置');
+          }
+        } else if (!cancelled) {
+          setConfigError('创作场景加载失败，请确认后端已启动后刷新');
         }
         if (!cancelled) setConfigLoading(false);
       }
@@ -262,6 +288,7 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
   /* 切换场景时把场景默认参数套用到风格 / 比例 / 分辨率 / 视频方式 / 集数 */
   function applyScenarioDefaults(scenario: Scenario) {
     const d = scenario.defaults || {};
+    setBriefValues(previous => ({ ...Object.fromEntries((scenario.ui.brief_fields || []).filter(f => f.options?.length).map(f => [f.id, f.options![0].value])), ...previous }));
     if (d.style) setSelectedStyle(d.style);
     if (d.video_ratio) setSelectedRatio(d.video_ratio);
     if (d.video_resolution) setSelectedResolution(d.video_resolution);
@@ -273,6 +300,7 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
     if (scenario.id === selectedScenarioId) return;
     setSelectedScenarioId(scenario.id);
     applyScenarioDefaults(scenario);
+    setBriefValues(previous => Object.fromEntries((scenario.ui.brief_fields || []).map(field => [field.id, field.options?.length ? (field.options.some(option => option.value === previous[field.id]) ? previous[field.id] : field.options[0].value) : previous[field.id] || ''])));
     writeStoredScenario(scenario.id);
   };
 
@@ -313,8 +341,10 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
     if (!canStart) return;
     onStartProject({
       scenario: selectedScenario?.id,
-      idea,
+      idea: composeScenarioIdea(selectedScenario, briefValues, idea),
       file_path: uploadedFile?.path, // 如果上传了文件，传给后端
+      reference_image: referenceImage?.path,
+      brief_values: briefValues,
       style: selectedStyle,
       video_ratio: selectedRatio,
       video_resolution: selectedResolution,
@@ -328,13 +358,16 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
       video_reference_model: selectedReferenceVideo,
       video_model: activeVideoModel,
       enable_concurrency: enableConcurrency,
-      web_search: webSearch,
+      web_search: requiresVideo && webSearch,
       // 不展示集数控件的场景交给后端按场景默认值处理
       episodes: showEpisodes ? episodes : undefined,
     }, auto);
   };
 
   const handleExampleClick = (text: string) => {
+    setBriefValues({});
+    setReferenceImage(null);
+    setUploadedFile(null);
     setIdea(text);
   };
 
@@ -383,23 +416,32 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
   };
 
   return (
-    <div className="sfa-home h-full flex flex-col items-center overflow-y-auto bg-gray-50/50">
+    <div className="sfa-home h-full min-h-0 flex flex-col items-center overflow-y-auto bg-gray-50/50">
+      <div className="sfa-workspace-topbar">
+        <span><span className="sfa-topbar-dot" />创作工作台<span className="sfa-topbar-divider">/</span><span className="sfa-topbar-muted">新的创作</span></span>
+        <a href="/settings"><SlidersHorizontal className="h-3.5 w-3.5" />模型与服务设置<ArrowUpRight className="h-3 w-3" /></a>
+      </div>
       {/* 主区域 - 居中 */}
       <div className="sfa-home-main w-full max-w-6xl px-6 pt-16 pb-8 flex-shrink-0">
         {/* 标题 */}
-        <div className="sfa-hero-title text-center mb-10">
-          <div className="inline-flex items-center gap-2 mb-3">
-            <h1 className="text-2xl font-medium text-white">{selectedScenario?.ui?.hero_title || DEFAULT_HERO_TITLE}</h1>
+        <section className="sfa-editorial-hero" aria-label="电商内容创作">
+          <div className="sfa-hero-title">
+            <span className="sfa-eyebrow"><span />面向电商商家的 AI 内容生产平台</span>
+            <h1>从商品出发，<br /><em>创作图片与视频。</em></h1>
+            <p>{PLATFORM_INTRO}</p>
           </div>
-          <p className="text-sm text-white/75">
-            {selectedScenario?.ui?.hero_subtitle || selectedScenario?.tagline || DEFAULT_HERO_SUBTITLE}
-          </p>
-        </div>
+          <div className="sfa-hero-visual">
+            <Image src="/ui/commerce-still-life.png" alt="陶瓷杯与柔和光影的商品摄影示意" width={1536} height={1024} preload sizes="(max-width: 640px) 100vw, (max-width: 1103px) 45vw, 35vw" />
+            <span className="sfa-hero-photo-caption">视觉灵感 · 示例图片</span>
+          </div>
+        </section>
+
+        <div className="sfa-section-label"><span>选择创作类型</span><span>一份商品资料，三种表达方式</span></div>
 
         {/* 场景选择 */}
-        {scenarios.length > 1 && (
+        {selectableScenarios.length > 1 && (
           <div className="sfa-scenario-picker" role="tablist" aria-label="创作场景">
-            {scenarios.map(item => {
+            {selectableScenarios.map((item, index) => {
               const active = item.id === selectedScenarioId;
               const isImage = item.category === 'image';
               return (
@@ -408,18 +450,20 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
                   type="button"
                   role="tab"
                   aria-selected={active}
+                  disabled={imageUploading}
                   onClick={() => handleSelectScenario(item)}
                   className={clsx('sfa-scenario-tab', active && 'sfa-scenario-tab-active')}
                   title={item.description || item.tagline}
                 >
+                  <span className="sfa-scenario-icon">{isImage ? (index === 0 ? <ImageIcon /> : <Layers3 />) : <Film />}</span>
+                  <span className="sfa-scenario-content">
                   <span className="sfa-scenario-tab-head">
                     <span className="sfa-scenario-tab-name">{item.name}</span>
-                    <span className="sfa-scenario-badge">
-                      {isImage ? <ImageIcon className="w-3 h-3" /> : <Film className="w-3 h-3" />}
-                      {isImage ? '图片' : '视频'}
-                    </span>
                   </span>
                   {item.tagline && <span className="sfa-scenario-tab-tagline">{item.tagline}</span>}
+                  <span className="sfa-scenario-meta">{item.stages.length} 个阶段<span>·</span>{isImage ? '图片创作' : '视频创作'}</span>
+                  </span>
+                  <ArrowUpRight className="sfa-scenario-arrow" />
                 </button>
               );
             })}
@@ -427,19 +471,35 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
         )}
 
         {/* 输入区域 */}
-        <div className="sfa-composer bg-white rounded-2xl shadow-sm border border-gray-200 p-5 mb-6">
+        <div className={clsx('sfa-composer', selectedScenario?.ui?.brief_fields && 'sfa-composer-split')}>
+          {selectedScenario?.ui?.brief_fields && (
+            <ScenarioBrief ui={{ ...selectedScenario.ui, brief_fields: briefGroups.product }} values={briefValues} onChange={setBriefValues}
+              image={referenceImage} onImageChange={setReferenceImage} onUploading={setImageUploading} />
+          )}
+          <div className="sfa-creation-panel">
+          <label htmlFor="creation-requirements" className="sfa-panel-heading">
+            <span className="sfa-section-index">{selectedScenario?.ui?.brief_fields ? '02' : '01'}</span>{selectedScenario?.ui?.requirements_label || '创作要求'}
+          </label>
+          <p className="sfa-panel-description">补充风格、场景或重点。没有额外要求也可以留空。</p>
           <textarea
+            id="creation-requirements"
             value={idea}
             onChange={e => setIdea(e.target.value)}
             placeholder={selectedScenario?.ui?.placeholder || DEFAULT_PLACEHOLDER}
-            className="sfa-prompt-input w-full bg-transparent text-sm text-gray-800 placeholder-gray-400 resize-none outline-none min-h-[100px]"
+            className="sfa-prompt-input w-full resize-y outline-none"
             onKeyDown={e => {
-              if (e.key === 'Enter' && !e.shiftKey && (idea.trim() || uploadedFile)) {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && canStart) {
                 e.preventDefault();
                 handleStart(false);
               }
             }}
           />
+          <div className="sfa-composer-context"><span><Sparkles className="h-3.5 w-3.5" />{selectedScenario?.name || '创作场景'}{selectedRatio && <span> / {selectedRatio}</span>}</span><span>Shift + Enter 换行</span></div>
+
+          {(briefGroups.presentation.length > 0 || briefGroups.sound.length > 0) && <div className="sfa-production-options">
+            {briefGroups.presentation.length > 0 && <section className="sfa-options-section" aria-label={requiresVideo ? '视频制作设置' : '图片制作设置'}><div className="sfa-options-heading"><Settings2 className="h-3.5 w-3.5" /><h3>{requiresVideo ? '发布与呈现' : '图片制作方式'}</h3><span>按用途选择</span></div><ScenarioFields fields={briefGroups.presentation} values={briefValues} onChange={setBriefValues} compact /></section>}
+            {briefGroups.sound.length > 0 && <section className="sfa-options-section" aria-label="声音与字幕设置"><div className="sfa-options-heading"><Film className="h-3.5 w-3.5" /><h3>声音与字幕</h3><span>统一成片风格</span></div><ScenarioFields fields={briefGroups.sound} values={briefValues} onChange={setBriefValues} compact /></section>}
+          </div>}
 
           <div className="sfa-composer-toolbar flex items-center justify-between mt-3 pt-3 border-t border-gray-100">
             <div className="flex items-center gap-3">
@@ -525,6 +585,7 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
                 <Settings2 className="w-3.5 h-3.5" />
                 生成配置
               </button>
+              {requiresVideo && (<>
               <button
                 onClick={() => setWebSearch(!webSearch)}
                 className={clsx(
@@ -537,6 +598,7 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
                 <Globe className="w-3.5 h-3.5" />
                 联网搜索
               </button>
+              </>)}
             </div>
             <div className="flex items-center gap-2">
               {/* 隐藏的文件输入框 */}
@@ -564,32 +626,34 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
                     ? 'bg-black/5 text-neutral-900 border-black/10 hover:bg-black/10'
                     : 'bg-white text-gray-600 hover:bg-gray-50 border-gray-200'
                 )}
-                title={uploadedFile ? `已选择: ${uploadedFile.name} (点击取消)` : "上传文档 (Word/TXT/MD)"}
+                title={uploadedFile ? `已选择: ${uploadedFile.name} (点击取消)` : "上传商品资料文档 (Word/TXT/MD/PDF)"}
               >
                 {uploading ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : uploadedFile ? (
                   <CheckCircle className="w-4 h-4" />
                 ) : null}
-                {uploading ? '上传中……' : uploadedFile ? `已选：${uploadedFile.name.length > 8 ? `${uploadedFile.name.substring(0, 8)}…` : uploadedFile.name}` : '上传文件'}
+                {uploading ? '上传中……' : uploadedFile ? `已选：${uploadedFile.name.length > 8 ? `${uploadedFile.name.substring(0, 8)}…` : uploadedFile.name}` : '上传资料'}
               </button>
               <button
                 onClick={() => handleStart(false)}
+                title="逐步创作，每个阶段确认后继续"
                 disabled={!canStart}
                 className={clsx(
-                  'sfa-action-secondary flex items-center gap-2 px-5 py-2 rounded-xl text-sm font-medium transition-colors',
+                  'sfa-action-primary flex items-center gap-2 px-5 py-2 rounded-xl text-sm font-medium transition-colors',
                   canStart
                     ? 'bg-white text-gray-900 hover:bg-gray-50 border border-gray-300'
                     : 'bg-gray-100 text-gray-400 cursor-not-allowed'
                 )}
               >
-                逐步创作
+                开始创作
+                <ArrowRight className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={() => handleStart(true)}
                 disabled={!canStart}
                 className={clsx(
-                  'sfa-action-primary flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors',
+                  'sfa-action-secondary flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors',
                   canStart
                     ? 'bg-black text-white hover:bg-gray-800 shadow-sm'
                     : 'bg-gray-100 text-gray-400 cursor-not-allowed'
@@ -609,12 +673,15 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
             <div className="mt-3 text-xs text-red-500">当前场景需要视频模型，请在「生成配置」中选择</div>
           )}
 
+          {selectedScenario?.ui?.workflow_summary && <details className="sfa-workflow-note"><summary><span>查看制作流程</span><span>{selectedScenario.stages.length} 个阶段</span></summary><p>{selectedScenario.ui.workflow_summary}</p></details>}
+          {selectedScenario?.ui?.reference_image_required && !referenceImage && <p className="sfa-start-hint">上传商品实图后，即可开始{requiresVideo ? '视频' : '图片'}创作。</p>}
+          {!configLoading && !modelConfigReady && <p className="mt-2 text-xs text-neutral-600">请在生成配置中补全当前功能需要的模型。</p>}
           {/* 模型设置折叠面板 */}
           {showSettings && (
             <div className="sfa-generation-panel mt-4 p-4 bg-gray-50 rounded-xl space-y-4 text-xs">
-              <div className="grid grid-cols-1 gap-3">
+              {!originalOnly && <div className="grid grid-cols-1 gap-3">
                 <label className="flex flex-col gap-1">
-                  <span className="text-gray-500 font-medium">风格</span>
+                  <span className="text-gray-500 font-medium">{requiresVideo ? '画面风格' : 'AI场景风格'}</span>
                   <select
                     value={selectedStyle}
                     onChange={e => setSelectedStyle(e.target.value)}
@@ -625,7 +692,7 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
                     ))}
                   </select>
                 </label>
-              </div>
+              </div>}
 
               <div className="grid grid-cols-2 gap-3">
                 <label className="flex flex-col gap-1">
@@ -685,7 +752,7 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                 <label className="flex flex-col gap-1">
-                  <span className="text-gray-500 font-medium">LLM 模型</span>
+                  <span className="text-gray-500 font-medium">{requiresVideo ? '视频方案策划模型' : '整组图片策划模型'}</span>
                   <select
                     value={selectedLLM}
                     onChange={e => setSelectedLLM(e.target.value)}
@@ -700,8 +767,8 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
                     ))}
                   </select>
                 </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-gray-500 font-medium">VLM 评估模型</span>
+                {!originalOnly && <label className="flex flex-col gap-1">
+                  <span className="text-gray-500 font-medium">VLM 商品一致性验收模型</span>
                   <select
                     value={selectedVLM}
                     onChange={e => setSelectedVLM(e.target.value)}
@@ -715,7 +782,8 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
                       </optgroup>
                     ))}
                   </select>
-                </label>
+                </label>}
+                {needsT2I && (<>
                 <label className="flex flex-col gap-1">
                   <span className="text-gray-500 font-medium">文生图</span>
                   <select
@@ -732,8 +800,9 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
                     ))}
                   </select>
                 </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-gray-500 font-medium">图生图</span>
+                </>)}
+                {!originalOnly && <label className="flex flex-col gap-1">
+                  <span className="text-gray-500 font-medium">{requiresVideo ? '参考画面生成模型' : 'AI场景图模型（原图排版不调用）'}</span>
                   <select
                     value={selectedI2I}
                     onChange={e => setSelectedI2I(e.target.value)}
@@ -747,7 +816,7 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
                       </optgroup>
                     ))}
                   </select>
-                </label>
+                </label>}
                 {requiresVideo && (<>
                 <label className="flex flex-col gap-1 col-span-2">
                   <span className="text-gray-500 font-medium">视频生成方式</span>
@@ -791,18 +860,18 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
               </div>
             </div>
           )}
+          </div>
         </div>
 
         {/* 示例卡片：来自当前场景的 ui.examples */}
         {scenarioExamples.length > 0 && (
         <div className="sfa-inspiration mb-10">
-          <h3 className="text-sm font-semibold text-gray-900 mb-3">
-            灵感示例
-          </h3>
+          <div className="sfa-section-label"><h3>从一个灵感开始</h3><span>选择示例，快速填写创作要求</span></div>
           <div className="sfa-inspiration-grid grid grid-cols-2 md:grid-cols-3 gap-2.5">
             {scenarioExamples.map((ex, idx) => (
               <button
                 key={`${selectedScenarioId}-${idx}`}
+                disabled={imageUploading || uploading}
                 onClick={() => handleExampleClick(ex.idea)}
                 className="sfa-inspiration-card text-left bg-white rounded-xl border border-gray-200 hover:shadow-sm transition-all group"
               >
@@ -813,6 +882,7 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
                   />
                 ) : (
                   <div className="sfa-inspiration-media sfa-inspiration-media-placeholder" aria-hidden="true">
+                    <span className="sfa-example-number">{String(idx + 1).padStart(2, '0')}</span>
                     {selectedScenario?.category === 'image'
                       ? <ImageIcon className="w-6 h-6" />
                       : <Film className="w-6 h-6" />}
@@ -825,6 +895,7 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
                   <div className="text-xs text-white/70 line-clamp-2">
                     {ex.description || ex.idea}
                   </div>
+                  <ArrowUpRight className="sfa-example-arrow" />
                 </div>
               </button>
             ))}
@@ -838,7 +909,7 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
         <div className="sfa-history w-full max-w-6xl px-6 pb-12 flex-shrink-0">
           <div className="flex items-center gap-2 mb-4">
             <Clock className="w-4 h-4 text-gray-400" />
-            <h3 className="text-sm font-medium text-gray-600">历史记录</h3>
+            <h3 className="text-sm font-medium text-gray-600">最近创作</h3>
             <button
               onClick={() => setManageMode(m => !m)}
               className={`ml-auto text-xs px-2 py-0.5 rounded transition-colors ${
@@ -848,7 +919,7 @@ export default function HomePage({ onStartProject, onResumeProject, onDeleteSess
               {manageMode ? '完成' : '管理'}
             </button>
           </div>
-          <div className="max-h-[60vh] overflow-y-auto pr-1">
+          <div className="pr-1">
             <div className="grid grid-cols-2 gap-3">
               {history.map(item => {
                 const itemScenario = scenarioById(item.scenario);

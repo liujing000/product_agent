@@ -25,7 +25,9 @@ MODEL_NAME_MAP: Dict[str, str] = {
     # doubao-seedream-4-5 系列
     "doubao-seedream-4-5": "doubao-seedream-4-5-251128",
     # doubao-seedream-4-0 系列
-    "doubao-seedream-4-0": "doubao-seedream-4-0-250828",
+    "doubao-seedream-4-0": "doubao-seedream-4-0-20260415",
+    # 方舟已替换旧版本；兼容已保存项目中的模型 ID。
+    "doubao-seedream-4-0-250828": "doubao-seedream-4-0-20260415",
 }
 
 
@@ -40,6 +42,21 @@ def normalize_model_name(model: str) -> str:
         规范化后的模型名称
     """
     return MODEL_NAME_MAP.get(model, model)
+
+
+def validate_seedream_size(model, size):
+    try:
+        width, height = map(int, str(size).lower().replace("x", "*").split("*"))
+        if width <= 0 or height <= 0:
+            raise ValueError()
+    except (ValueError, TypeError):
+        raise ValueError(f"无效图片尺寸：{size}，请填写明确的宽高像素") from None
+    if normalize_model_name(model).startswith("doubao-seedream-4-0") and width * height < 921600:
+        raise ValueError(
+            f"Seedream 4.0 不支持所选尺寸 {width}×{height}：总像素至少为 921600。"
+            "720P 可使用 16:9（1280×720）或 9:16（720×1280）；"
+            "保留 1:1 时需选择受支持的更高尺寸，或更换模型。系统不会自动放大。")
+    return width, height
 
 
 class SeedreamClient:
@@ -75,10 +92,13 @@ class SeedreamClient:
             "base_url": self.base_url,
             "api_key": self.api_key,
             "timeout": timeout,
+            # 重试由工作流计数；SDK 默认重试会扩大生图请求次数。
+            "max_retries": 0,
         }
         proxy = Config.provider_proxy("ark")
-        if proxy:
-            kwargs["http_client"] = httpx.Client(proxy=proxy, timeout=timeout)
+        # 只重试 TCP/TLS 建连失败；请求已发送后的错误不自动重发，避免重复生图。
+        transport = httpx.HTTPTransport(proxy=proxy or None, retries=1)
+        kwargs["http_client"] = httpx.Client(transport=transport, timeout=timeout, trust_env=False)
         self.client = OpenAI(**kwargs)
 
     def generate_image(
@@ -110,56 +130,7 @@ class SeedreamClient:
         # 规范化模型名称（旧名称 -> 新名称）
         model = normalize_model_name(model)
 
-        # 处理分辨率 (Seedream 要求至少 3686400 像素)
-        # 常用 2K/4K 分辨率
-        size_map = {
-            # 16:9
-            "1920*1080": (1920, 1080),
-            "2048*1080": (2048, 1080),  # 2K 电影
-            "2560*1440": (2560, 1440),  # 2K QHD
-            "3840*2160": (3840, 2160),  # 4K UHD
-            "4096*2160": (4096, 2160),  # 4K 电影
-            # 9:16
-            "1080*1920": (1080, 1920),
-            "1080*2048": (1080, 2048),
-            "1440*2560": (1440, 2560),
-            "2160*3840": (2160, 3840),
-            "2160*4096": (2160, 4096),
-            # 1:1
-            "1024*1024": (1024, 1024),
-            "2048*2048": (2048, 2048),  # 2K 正方
-            # 4:3
-            "1920*1440": (1920, 1440),
-            "2560*1920": (2560, 1920),
-            # 3:4
-            "1440*1920": (1440, 1920),
-            "1920*2560": (1920, 2560),
-        }
-
-        width, height = 1920, 1080  # 默认
-        min_pixels = 3686400
-
-        if size:
-            parts = size.split("*")
-            if len(parts) == 2:
-                w, h = int(parts[0]), int(parts[1])
-                width, height = w, h
-
-        # 确保满足最小像素要求
-        if width * height < min_pixels:
-            # 查找相同宽高比的常用分辨率
-            aspect_ratio = width / height
-            for (w, h) in size_map.values():
-                if abs(w / h - aspect_ratio) < 0.01 and w * h >= min_pixels:
-                    width, height = w, h
-                    break
-            else:
-                # 没有找到合适的，按比例放大
-                scale = (min_pixels / (width * height)) ** 0.5
-                width = int(width * scale)
-                height = int(height * scale)
-                width = width if width % 2 == 0 else width + 1
-                height = height if height % 2 == 0 else height + 1
+        width, height = validate_seedream_size(model, size)
 
         # 构建 extra_body
         extra_body = {
@@ -213,7 +184,10 @@ class SeedreamClient:
                 extra_body=extra_body,
             )
 
-        # 下载图片到本地
+        if kwargs.get("download", True) is False:
+            return [item.url for item in response.data or [] if item.url]
+
+        # 兼容调用方：同步模式的下载失败必须抛出，不能伪装成生图失败。
         generated_paths = []
         if response.data:
             for idx, img_data in enumerate(response.data):
@@ -244,9 +218,9 @@ class SeedreamClient:
             with open(file_path, "wb") as f:
                 f.write(response.content)
             return file_path
-        except Exception as e:
-            logging.error(f"Failed to download image from {url}: {e}")
-            return None
+        except Exception:
+            from models.image_delivery import ImageDownloadError
+            raise ImageDownloadError("图片已生成，但下载失败，请重试下载") from None
 
 
 if __name__ == "__main__":

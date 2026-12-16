@@ -357,7 +357,7 @@ models:
       - '1:1'
       - '4:3'
       - '3:4'
-  doubao-seedream-4-0-250828:
+  doubao-seedream-4-0-20260415:
     name: Seedream 4.0
     provider: ark
     family: seedream
@@ -629,6 +629,45 @@ models:
       - text
       - image
       api_contract_verified: false
+  doubao-seedance-1-0-pro-fast-251015:
+    name: Seedance 1.0 Pro Fast
+    provider: ark
+    family: seedance
+    type:
+    - video
+    concurrency: 3
+    capabilities:
+      ability_type: image_to_video
+      ability_types:
+      - text_to_video
+      - image_to_video
+      - fast_generation
+      adapter_ability_types:
+      - first_frame_i2v
+      input_modalities:
+      - text
+      - image
+      adapter_input_modalities:
+      - text
+      - image
+      duration:
+        min: 2
+        max: 12
+        integer: true
+        verified: true
+      resolutions:
+      - 480p
+      - 720p
+      - 1080p
+      ratios:
+      - '16:9'
+      - '4:3'
+      - '1:1'
+      - '3:4'
+      - '9:16'
+      - '21:9'
+      - adaptive
+      api_contract_verified: true
   doubao-seedance-2-0-260128:
     name: Seedance 2.0
     provider: ark
@@ -897,3 +936,151 @@ models:
       adapter_ability_types:
       - first_frame_i2v
       api_contract_verified: false
+
+  # 百炼视频模型；免费额度和有效期以当前账户控制台为准，不作为全局模型能力。
+  happyhorse-1.1-i2v:
+    name: HappyHorse 1.1 首帧生视频
+    provider: dashscope
+    family: happyhorse
+    type:
+    - video
+    concurrency: 5
+    capabilities:
+      ability_type: image_to_video
+      ability_types:
+      - first_frame_i2v
+      adapter_ability_types:
+      - first_frame_i2v
+      input_modalities:
+      - text
+      - image
+      adapter_input_modalities:
+      - text
+      - image
+      duration:
+        min: 3
+        max: 15
+        integer: true
+        verified: true
+      resolutions:
+      - 480P
+      - 720P
+      - 1080P
+      api_contract_verified: true
+  happyhorse-1.1-r2v:
+    name: HappyHorse 1.1 参考图生视频
+    provider: dashscope
+    family: happyhorse
+    type:
+    - video
+    concurrency: 5
+    capabilities:
+      ability_type: reference_to_video
+      ability_types:
+      - reference_to_video
+      adapter_ability_types:
+      - reference_to_video
+      input_modalities:
+      - text
+      - image
+      adapter_input_modalities:
+      - text
+      - image
+      duration:
+        min: 3
+        max: 15
+        integer: true
+        verified: true
+      resolutions:
+      - 480P
+      - 720P
+      - 1080P
+      ratios:
+      - '16:9'
+      - '9:16'
+      - '3:4'
+      - '4:3'
+      - '1:1'
+      api_contract_verified: true
+  happyhorse-1.1-t2v:
+    name: HappyHorse 1.1 文生视频（不使用商品参考图）
+    provider: dashscope
+    family: happyhorse
+    type:
+    - video
+    concurrency: 5
+    capabilities:
+      ability_type: text_to_video
+      ability_types:
+      - text_to_video
+      adapter_ability_types:
+      - text_to_video
+      input_modalities:
+      - text
+      adapter_input_modalities:
+      - text
+      duration:
+        min: 3
+        max: 15
+        integer: true
+        verified: true
+      resolutions:
+      - 480P
+      - 720P
+      - 1080P
+      api_contract_verified: true
+      ratios:
+      - '16:9'
+      - '9:16'
+      - '1:1'
+      - '4:3'
+      - '3:4'
+  wan3.0-video:
+    name: 万相 Wan 3.0 视频生成
+    provider: dashscope
+    family: wan
+    type:
+    - video
+    concurrency: 1
+    capabilities:
+      ability_type: image_to_video
+      ability_types:
+      - text_to_video
+      - first_frame_i2v
+      - start_end_frame_i2v
+      - reference_to_video
+      - video_editing
+      - native_audio
+      adapter_ability_types:
+      - text_to_video
+      - first_frame_i2v
+      - start_end_frame_i2v
+      - reference_to_video
+      - video_editing
+      - native_audio
+      input_modalities:
+      - text
+      - image
+      - video
+      - audio
+      adapter_input_modalities:
+      - text
+      - image
+      - video
+      - audio
+      duration:
+        min: 2
+        max: 30
+        integer: true
+        verified: true
+      resolutions:
+      - 480P
+      - 720P
+      - 1080P
+      ratios:
+      - '16:9'
+      - '9:16'
+      - '1:1'
+      - '4:3'
+      - '3:4'
+      api_contract_verified: true

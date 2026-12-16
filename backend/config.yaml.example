@@ -1,11 +1,15 @@
-# ShortFilm Agent backend configuration.
+# 上镜 AI backend configuration.
 # Copy to config.yaml (git-ignored) and fill in keys, or edit them on the frontend Settings page.
 # Every value can also be overridden by an SFA_* environment variable, which is never written
 # back to this file, e.g. SFA_DASHSCOPE_API_KEY, SFA_PORT, SFA_MODEL_LLM. See docs/configuration.md.
 
 app:
-  name: ShortFilm Agent
-  tagline: AI 短片创作 Agent
+  name: 上镜 AI
+  tagline: 电商商品图与带货视频创作
+
+billing:
+  free_only: false          # SFA_FREE_ONLY=true：仅限制百炼模型，其他服务商不受影响
+  free_tier_only_confirmed_models: [] # 核对百炼控制台后填写完整模型 Code；空列表会停止全部调用
 
 server:
   host: 127.0.0.1
@@ -68,7 +72,7 @@ generation:
 
 workflow:
   # Scenario used when a project does not pick one: a folder name under backend/scenarios/.
-  default_scenario: short_film
+  default_scenario: product_poster
   # Replace the agent of a built-in stage in every scenario with your own AgentInterface subclass:
   #   script_generation: my_plugins.script:MyScriptAgent
   # To change a single scenario, set `agent:` on that stage in its scenario.yaml instead.

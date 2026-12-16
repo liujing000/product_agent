@@ -4,6 +4,7 @@ import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { Film, RefreshCw, ChevronLeft, ChevronRight, Loader, AlertCircle, AlertTriangle, Play, Edit2, Save, X } from 'lucide-react';
 import type { StageViewProps } from './types';
 import { assetUrl } from './utils';
+import { getProjectStatus } from '@/lib/workflowApi';
 import StageActions from './StageActions';
 import StageProgress from './StageProgress';
 
@@ -16,7 +17,10 @@ interface ClipItem {
   duration?: number;      // 视频时长（秒）
   selected: string;       // 当前选中的视频路径
   versions: string[];     // 所有历史版本路径
+  accepted_versions?: string[];
   status?: 'pending' | 'done' | 'failed' | 'running';
+  evaluation?: { issues?: string[]; hard_failures?: string[]; service_error?: boolean };
+  retry_action?: string;
 }
 
 /* ─── 水平滚动视频画廊 ─── */
@@ -231,6 +235,7 @@ function ClipRow({
             <p className="text-xs text-gray-400 italic">无提示词</p>
           </div>
         )}
+        {isFailed && clip.evaluation && <p role="alert" className="text-xs leading-relaxed text-neutral-600">{(clip.evaluation.issues?.length ? clip.evaluation.issues : clip.evaluation.hard_failures)?.join('；') || '视频未通过检查'}{clip.retry_action === 'review' ? '。点击重试仅恢复验收，不重新生成视频。' : ''}</p>}
         {/* 已有视频显示重新生成；失败/旧数据空资源允许补生成。 */}
         {!isStageRunning && (hasVideo || isFailed || canGenerateMissing) && (
           <button
@@ -331,7 +336,7 @@ function ClipRow({
 }
 
 /* ─── 主组件 ─── */
-export default function VideoStage({ stage, state, sessionId, onConfirm, onIntervene, onRegenerate, onUpdateArtifact, onSaveSelections, showConfirm, isRunning, referenceArtifact, hasPendingItems, hasNextStageStarted, scriptArtifact }: StageViewProps) {
+export default function VideoStage({ stage, state, sessionId, onConfirm, onIntervene, onRegenerate, onUpdateArtifact, onSessionUpdate, onSaveSelections, showConfirm, isRunning, referenceArtifact, hasPendingItems, hasNextStageStarted, scriptArtifact }: StageViewProps) {
   // 提取剧集标题映射
   const episodeTitleMap = React.useMemo(() => {
     const map: Record<number, string> = {};
@@ -382,6 +387,7 @@ export default function VideoStage({ stage, state, sessionId, onConfirm, onInter
   const [editDescs, setEditDescs] = useState<Record<string, string>>({});
   const [regeneratingIds, setRegeneratingIds] = useState<Set<string>>(new Set());
   const regenerationStartCounts = useRef<Record<string, number>>({});
+  const regenerationStartSelections = useRef<Record<string, string>>({});
   const [editingIds, setEditingIds] = useState<Set<string>>(new Set());
   const [savingIds, setSavingIds] = useState<Set<string>>(new Set());
 
@@ -406,9 +412,10 @@ export default function VideoStage({ stage, state, sessionId, onConfirm, onInter
         if (!next.has(clip.id)) return;
         const startCount = regenerationStartCounts.current[clip.id] ?? 0;
         const currentCount = clip.versions?.length ?? 0;
-        if (currentCount > startCount || clip.status === 'failed') {
+        if (currentCount > startCount || clip.status === 'failed' || (clip.status === 'done' && clip.selected && clip.selected !== regenerationStartSelections.current[clip.id])) {
           next.delete(clip.id);
           delete regenerationStartCounts.current[clip.id];
+          delete regenerationStartSelections.current[clip.id];
           changed = true;
         }
       });
@@ -448,6 +455,7 @@ export default function VideoStage({ stage, state, sessionId, onConfirm, onInter
           return next;
         });
         setEditDescs(prev => ({ ...prev, [clipId]: newPrompt }));
+        if (stage?.options?.commerce_video) onSessionUpdate?.(await getProjectStatus(sessionId));
       }
     } catch (error) {
       console.error('保存提示词失败:', error);
@@ -486,6 +494,7 @@ export default function VideoStage({ stage, state, sessionId, onConfirm, onInter
   const handleRegenerate = (clipId: string) => {
     const clip = clips.find(c => c.id === clipId);
     regenerationStartCounts.current[clipId] = clip?.versions?.length ?? 0;
+    regenerationStartSelections.current[clipId] = clip?.selected || '';
     setRegeneratingIds(prev => new Set(prev).add(clipId));
     onIntervene({ regenerate_clips: [clipId] });
   };
@@ -501,14 +510,18 @@ export default function VideoStage({ stage, state, sessionId, onConfirm, onInter
     }
     // 自动保存选择
     const selections: Record<string, string> = {};
-    clips.forEach(c => { selections[c.id] = selectedVersions[c.id] || c.selected; });
+    clips.forEach(c => { selections[c.id] = getSelected(c); });
     selections[clipId] = path;
     if (onSaveSelections) {
       await onSaveSelections(selections);
     }
   };
 
-  const getSelected = (clip: ClipItem) => selectedVersions[clip.id] || clip.selected;
+  const getSelected = (clip: ClipItem) => {
+    const local = selectedVersions[clip.id];
+    const path = local && clip.versions.includes(local) ? local : clip.selected;
+    return !clip.accepted_versions || clip.accepted_versions.includes(path) ? path : '';
+  };
 
   return (
     <div className="flex flex-col h-full">
@@ -518,7 +531,7 @@ export default function VideoStage({ stage, state, sessionId, onConfirm, onInter
           <h2 className="text-lg font-semibold text-gray-800">{stage?.name || '视频生成'}</h2>
         </div>
         <p className="text-sm text-gray-500 mb-4">
-          将场景参考图转化为视频片段，支持逐项重新生成
+          {stage?.description || '将场景参考图转化为视频片段，支持逐项重新生成'}
         </p>
 
         {/* 运行中 */}
@@ -546,7 +559,7 @@ export default function VideoStage({ stage, state, sessionId, onConfirm, onInter
                 const epClips = episodes[Number(epNum)];
                 const fallbackTitle = (epClips[0] as any).episode_title || `第 ${epNum} 集`;
                 const scriptTitle = episodeTitleMap[Number(epNum)];
-                const episodeTitle = scriptTitle ? `第 ${epNum} 集：${scriptTitle}` : fallbackTitle;
+                const episodeTitle = stage?.options?.commerce_video ? `视频版本 ${epNum}${scriptTitle ? `：${scriptTitle}` : ''}` : scriptTitle ? `第 ${epNum} 集：${scriptTitle}` : fallbackTitle;
                 
                 return (
                   <div key={epNum} className="space-y-6">
@@ -556,7 +569,7 @@ export default function VideoStage({ stage, state, sessionId, onConfirm, onInter
                         <h3 className="text-base font-bold text-gray-800">{episodeTitle}</h3>
                       </div>
                       <span className="text-[11px] text-neutral-900 font-medium bg-black/5 px-2.5 py-1 rounded-full border border-black/10 italic">
-                        {epClips.length} 个片段
+                        {epClips.length} {stage?.options?.commerce_video ? '个镜头' : '个片段'}
                       </span>
                     </div>
 

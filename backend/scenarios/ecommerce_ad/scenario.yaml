@@ -1,56 +1,144 @@
-# 电商广告片：商品卖点 → 广告脚本 → 商品/模特设定 → 广告分镜 → 画面 → 视频 → 成片。
-# 与 short_film 相比：同样六个阶段，但阶段名称、默认竖屏比例、脚本篇幅和提示词都换成了广告语境。
-name: 电商广告片
-tagline: 输入商品与卖点，生成带货短视频
-description: 面向电商投放的竖屏广告片。脚本围绕「痛点—卖点—证明—行动号召」展开，商品会作为核心主体设计四视图，保证各镜头外观一致。
+name: 带货短视频
+tagline: 从商品卖点到脚本、画面与广告成片
+description: 围绕商品痛点、已确认卖点、使用展示和行动引导，制作有镜头时长与剪辑节奏的带货短视频。真实商品图作为外观参考。
 category: video
-order: 20
-
+order: 30
 defaults:
   style: realistic
-  video_ratio: "9:16"
+  video_ratio: '9:16'
   video_resolution: 720P
   video_generation_mode: first_frame
-  episodes: 1          # 1 集 = 1 条广告；需要多个版本做 A/B 测试时可调大
-
+  episodes: 1
 ui:
-  hero_title: 一句话说清商品，生成你的带货短视频
-  hero_subtitle: 写下商品名称、核心卖点和目标人群；在「商品设定」阶段可上传真实商品图替换 AI 生成的形象
+  brief_title: 商品资料
+  brief_intro: 以下为商家提供的商品资料。只使用明确提供的事实；空白或未提供的能力、价格、认证、优惠和承诺不得补写。
+  brief_fields:
+  - id: product_name
+    label: 商品名称
+    placeholder: 例如：燕麦白陶瓷马克杯
+    required: true
+  - id: specifications
+    label: 规格与外观
+    placeholder: 例如：350ml，陶瓷，燕麦白，哑光釉面
+  - id: selling_points
+    label: 已确认的卖点
+    placeholder: 只填写有依据的特性；不确定的功能请留空
+  - id: audience
+    label: 目标人群与用途
+    placeholder: 例如：居家下午茶、朋友送礼
+  - id: platform
+    label: 投放平台
+    type: select
+    options:
+    - value: 抖音
+      label: 抖音
+    - value: 视频号
+      label: 视频号
+    - value: 小红书
+      label: 小红书
+    - value: 店铺商品视频
+      label: 店铺商品视频
+  - id: duration
+    label: 目标视频时长
+    type: select
+    options:
+    - value: 15秒
+      label: 15秒成片
+    - value: 30秒
+      label: 30秒成片
+    - value: 45秒
+      label: 45秒成片
+  - id: video_format
+    label: 视频表现形式
+    type: select
+    options:
+    - value: 商品演示，不出镜
+      label: 商品演示，不出镜
+    - value: 人物使用展示
+      label: 人物使用展示
+    - value: 痛点与使用场景对比
+      label: 痛点与使用场景对比
+  - id: call_to_action
+    label: 结尾行动引导
+    placeholder: 例如：进店查看款式。没有优惠资料时不要写限时折扣。
+  - id: audio_mode
+    label: 配音方式
+    type: select
+    options:
+    - value: 旁白配音
+      label: 旁白配音
+    - value: 无旁白
+      label: 无旁白
+  - id: voice
+    label: 旁白声音
+    type: select
+    options:
+    - value: 自然男声
+      label: 自然男声
+    - value: 自然女声
+      label: 自然女声
+  - id: subtitles
+    label: 字幕
+    type: select
+    options:
+    - value: 显示字幕
+      label: 显示字幕
+    - value: 不显示字幕
+      label: 不显示字幕
+  - id: music
+    label: 背景音乐
+    type: select
+    options:
+    - value: 无背景音乐
+      label: 无背景音乐
+    - value: 轻柔氛围音乐（本地合成）
+      label: 轻柔氛围音乐（本地合成）
+  reference_image_label: 上传商品实图
+  reference_image_hint: 必填，上传同一商品的清晰实图。简单镜头复用原图，复杂镜头才重新布景；不虚构背面、内部、功效或包装。
+  requirements_label: 视频创作要求
+  hero_title: 从商品卖点到脚本、画面与广告成片
+  hero_subtitle: 核对商品 → 确认方案 → 镜头设计 → 画面确认 → 视频制作 → 成片交付
   placeholder: 例如：一款 300ml 便携保温杯，316 不锈钢，12 小时保温，目标人群是通勤白领，主打颜值和防漏……
   episodes_label: 版本数
   examples:
-    - title: 便携保温杯
-      description: 通勤白领的一天
-      idea: 一款 300ml 便携保温杯，316 不锈钢内胆，12 小时保温，一键弹盖防漏。目标人群是通勤白领，突出早上赶地铁也能喝上热咖啡的场景。
-    - title: 国货护手霜
-      description: 秋冬干裂一抹就好
-      idea: 国货品牌的乳木果护手霜，30g 小支装，质地清爽不黏腻，淡淡白茶香。目标人群是 20-30 岁女性，主打秋冬手部干裂修护和送礼。
-    - title: 降噪耳机
-      description: 嘈杂城市里的安静
-      idea: 一款主动降噪蓝牙耳机，40 小时续航，佩戴轻盈。目标人群是学生和通勤族，突出地铁、图书馆等嘈杂场景下一秒安静的对比。
-    - title: 有机绿茶
-      description: 高山茶园直发
-      idea: 来自高山茶园的有机明前绿茶，独立小袋包装。目标人群是注重健康的上班族，突出茶园产地、冲泡时的茶色和办公室午后提神。
-    - title: 儿童保温饭盒
-      description: 宝宝午餐也能热乎乎
-      idea: 一款儿童不锈钢保温饭盒，三格分装，卡通外观，6 小时保温。目标人群是幼儿园家长，突出孩子打开饭盒时开心的瞬间和家长的安心。
-
-stages:
+  - title: 便携保温杯
+    description: 通勤白领的一天
+    idea: 一款 300ml 便携保温杯，316 不锈钢内胆，12 小时保温，一键弹盖防漏。目标人群是通勤白领，突出早上赶地铁也能喝上热咖啡的场景。
+  - title: 国货护手霜
+    description: 秋冬干裂一抹就好
+    idea: 国货品牌的乳木果护手霜，30g 小支装，质地清爽不黏腻，淡淡白茶香。目标人群是 20-30 岁女性，主打秋冬手部干裂修护和送礼。
+  - title: 降噪耳机
+    description: 嘈杂城市里的安静
+    idea: 一款主动降噪蓝牙耳机，40 小时续航，佩戴轻盈。目标人群是学生和通勤族，突出地铁、图书馆等嘈杂场景下一秒安静的对比。
+  - title: 有机绿茶
+    description: 高山茶园直发
+    idea: 来自高山茶园的有机明前绿茶，独立小袋包装。目标人群是注重健康的上班族，突出茶园产地、冲泡时的茶色和办公室午后提神。
+  - title: 儿童保温饭盒
+    description: 宝宝午餐也能热乎乎
+    idea: 一款儿童不锈钢保温饭盒，三格分装，卡通外观，6 小时保温。目标人群是幼儿园家长，突出孩子打开饭盒时开心的瞬间和家长的安心。
+  workflow_summary: 视频专用6步：资料 → 方案 → 镜头 → 画面 → 视频 → 成片。先检查旁白与镜头预算，按需生图，逐镜头抽帧验收，最终统一配音、字幕与时长。
+  legacy_stages:
   - type: script_generation
     name: 广告脚本
     short_name: 脚本
     description: 根据商品和卖点写出分镜友好的广告脚本
     options:
-      min_episode_lines: 8     # 一条 30-45 秒的广告，8-14 行台词/动作即可
+      min_episode_lines: 8
       max_episode_lines: 14
   - type: character_design
+    options:
+      commerce_assets: true
+    agent: scenarios.ecommerce_ad.agents:CommerceCharacterDesigner
     name: 商品与模特
     short_name: 商品
-    description: 生成商品四视图、出镜模特和拍摄场景，可上传真实商品图替换
+    description: 上传实图作为商品外观参考，按脚本准备出镜人物与必要环境素材；不把商品当作人物生成四视图
   - type: storyboard
     name: 广告分镜
     short_name: 分镜
   - type: reference_generation
+    agent: scenarios.ecommerce_ad.agents:CommerceReferenceGenerator
+    options:
+      commerce_assets: true
     name: 画面生成
     short_name: 画面
   - type: video_generation
@@ -59,3 +147,63 @@ stages:
   - type: post_production
     name: 成片剪辑
     short_name: 成片
+  reference_image_required: true
+stages:
+- type: script_generation
+  agent: scenarios.ecommerce_ad.video.plan:VideoBriefAgent
+  name: 商品资料确认
+  short_name: 资料
+  description: 核对实图、商品事实、投放平台、目标时长和配音方式，不调用生成模型
+  options:
+    commerce_video: true
+    commerce_view: brief
+    model_fields: []
+- type: character_design
+  agent: scenarios.ecommerce_ad.video.plan:VideoPlanAgent
+  name: 视频方案
+  short_name: 方案
+  description: 一次策划完整广告的表达目的、旁白、画面与动作；先检查配音实际时长，不预生成角色或环境素材
+  options:
+    commerce_video: true
+    commerce_video_view: plan
+    model_fields:
+    - llm_model
+- type: storyboard
+  agent: scenarios.ecommerce_ad.video.plan:VideoShotAgent
+  name: 镜头设计
+  short_name: 镜头
+  description: 确认每个镜头的卖点依据、旁白、动作和时长；复用方案，不重复调用策划模型
+  options:
+    commerce_video: true
+    commerce_video_view: shots
+    model_fields: []
+- type: reference_generation
+  agent: scenarios.ecommerce_ad.video.generation:VideoFrameAgent
+  name: 画面确认
+  short_name: 画面
+  description: 只制作镜头实际需要的首帧，简单展示复用商品实图，复杂场景才生图；首尾帧模式另准备尾帧
+  options:
+    commerce_video: true
+    commerce_assets: true
+    model_fields:
+    - image_it2i_model
+    - vlm_model
+    invalidate_downstream_on_edit: true
+- type: video_generation
+  agent: scenarios.ecommerce_ad.video.generation:CommerceVideoDirector
+  name: 视频制作
+  short_name: 视频
+  description: 按镜头时长生成视频，抽取5帧检查商品和动作。评估服务异常只恢复评估，不自动重新生视频
+  options:
+    commerce_video: true
+    model_fields:
+    - vlm_model
+    invalidate_downstream_on_edit: true
+- type: post_production
+  agent: scenarios.ecommerce_ad.video.delivery:CommerceVideoEditor
+  name: 成片交付
+  short_name: 成片
+  description: 完整镜头按方案合成，统一旁白、字幕、安全区和可选氛围音乐；校验时长、尺寸与音轨后供人工审核
+  options:
+    commerce_video: true
+    model_fields: []

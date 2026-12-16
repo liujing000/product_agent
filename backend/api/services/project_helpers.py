@@ -111,6 +111,7 @@ async def stream_workflow_task(
             "stage": stage,
             "status": status_snapshot,
             "requires_intervention": result.get("requires_intervention", False),
+            "invalidated_stages": result.get("invalidate_stages", []),
             "openclaw": build_openclaw_message(stage, result, stage_name),
         }
         if include_payload_summary:

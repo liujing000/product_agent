@@ -1,4 +1,4 @@
-# ShortFilm Agent backend dependencies (mirror of pyproject.toml for pip installs)
+# 上镜 AI backend dependencies (mirror of pyproject.toml for pip installs)
 # Python 3.10+
 
 # Web Framework
@@ -31,5 +31,5 @@ dashscope>=1.10.0
 
 # Video Generation
 PyJWT>=2.8.0
-edge-tts==7.2.7
+edge-tts==7.4.2
 certifi>=2025.10.5

@@ -87,31 +87,8 @@ class ImageClient:
             )
         return self._gpt_client
 
-    def generate_image(self,
-                       prompt: str,
-                       image_paths: Optional[List[str]] = None,
-                       model: str = "wan2.7-image",
-                       save_dir: Optional[str] = None,
-                       session_id: Optional[str] = None,
-                       video_ratio: Optional[str] = "16:9",
-                       resolution: Optional[str] = "2K") -> List[str]:
-        """
-        Generate images based on prompt and optional reference images.
-
-        Args:
-            prompt: Text prompt for generation.
-            image_paths: List of local file paths or URLs for reference images.
-            model: Model name to determine which provider to use.
-            save_dir: Custom directory to save downloaded images.
-            session_id: Session ID for organizing saved files.
-            video_ratio: Aspect ratio of the video, e.g., "16:9", "9:16", "4:3", "3:4", "1:1".
-            resolution: Resolution string, e.g., "720P", "1080P", "2K", "4K",
-                or an exact media-slot size such as "1024*1024".
-
-        Returns:
-            List of absolute file paths of the generated images.
-        """
-        # Determine size from video_ratio and resolution
+    @staticmethod
+    def resolve_size(video_ratio, resolution):
         size_map = {
             "16:9": {
                 "720P": "1280*720",
@@ -142,6 +119,12 @@ class ImageClient:
                 "1080P": "1080*1080",
                 "2K": "2560*2560",
                 "4K": "3840*3840"
+            },
+            "21:9": {
+                "720P": "1680*720",
+                "1080P": "2520*1080",
+                "2K": "3360*1440",
+                "4K": "5040*2160"
             }
         }
         
@@ -149,8 +132,41 @@ class ImageClient:
         if isinstance(resolution, str) and re.match(r"^\d+[x*]\d+$", resolution):
             custom_size = resolution.replace("x", "*")
 
-        # Default fallback if ratio or resolution is not found
-        size = custom_size or size_map.get(video_ratio, size_map["16:9"]).get(resolution, "1920*1080")
+        if custom_size:
+            return custom_size
+        if video_ratio not in size_map or resolution not in size_map[video_ratio]:
+            raise ValueError(f"不支持的图片尺寸选项：{video_ratio} / {resolution}，请重新选择")
+        return size_map[video_ratio][resolution]
+
+    def generate_image(self,
+                       prompt: str,
+                       image_paths: Optional[List[str]] = None,
+                       model: str = "wan2.7-image",
+                       save_dir: Optional[str] = None,
+                       session_id: Optional[str] = None,
+                       video_ratio: Optional[str] = "16:9",
+                       resolution: Optional[str] = "2K",
+                       download: bool = True) -> List[str]:
+        """
+        Generate images based on prompt and optional reference images.
+
+        Args:
+            prompt: Text prompt for generation.
+            image_paths: List of local file paths or URLs for reference images.
+            model: Model name to determine which provider to use.
+            save_dir: Custom directory to save downloaded images.
+            session_id: Session ID for organizing saved files.
+            video_ratio: Aspect ratio of the video, e.g., "16:9", "9:16", "4:3", "3:4", "1:1".
+            resolution: Resolution string, e.g., "720P", "1080P", "2K", "4K",
+                or an exact media-slot size such as "1024*1024".
+
+        Returns:
+            List of absolute file paths of the generated images.
+        """
+        # Determine size from video_ratio and resolution
+        from core.cost_policy import assert_model_call_allowed
+        assert_model_call_allowed(model)
+        size = self.resolve_size(video_ratio, resolution)
 
         if not model:
             model = "wan2.7-image"  # Default model
@@ -204,14 +220,22 @@ class ImageClient:
                     model=model,
                     session_id=session_id or "default",
                     size=size or "2048*2048",
-                    image_paths=image_paths
+                    image_paths=image_paths,
+                    download=download,
                 )
 
                 if paths:
                     generated_local_paths.extend(paths)
 
+            except ValueError:
+                raise
             except Exception as e:
+                from models.image_delivery import ImageDownloadError, generation_error
+                if isinstance(e, ImageDownloadError):
+                    raise
                 logger.exception("Seedream generation failed: %s", e)
+                if not download:
+                    raise generation_error(e) from e
 
         elif is_sora:
             # --- GPT/Sora Logic ---
@@ -262,7 +286,7 @@ class ImageClient:
                         model=model,
                         size=size,
                         session_id=session_id,
-                        save_dir=save_dir
+                        save_dir=save_dir if download else None
                     )
                 else:
                     # Text to Image
@@ -272,7 +296,7 @@ class ImageClient:
                         model=model,
                         size=size,
                         session_id=session_id,
-                        save_dir=save_dir
+                        save_dir=save_dir if download else None
                     )
                 
                 if paths:

@@ -61,7 +61,7 @@ class BundledScenarioTests(unittest.TestCase):
         registry = ScenarioRegistry(SCENARIOS_DIR)
         self.assertEqual(registry.errors, {})
         ids = [s.id for s in registry.list()]
-        self.assertEqual(ids[0], "short_film")
+        self.assertEqual(ids[0], "product_poster")
         # 学生新增的场景包也会被加载，这里只检查内置示例都在
         self.assertTrue({"short_film", "ecommerce_ad", "comic_drama", "travel_promo", "product_poster"} <= set(ids))
         self.assertFalse(registry.get("product_poster").needs_video_model)
@@ -157,6 +157,20 @@ class EngineScenarioTests(unittest.TestCase):
         self.assertEqual(self.engine._get_next_stage(state, "init"), "script_generation")
         self.assertIsNone(self.engine._get_next_stage(state, "reference_generation"))
 
+    def test_history_keeps_all_sessions_with_mixed_saved_dates(self):
+        dates = {"numeric": 1000.0, "iso": "2026-12-16T15:50:39+08:00", "invalid": "bad-date"}
+        for sid, date in dates.items():
+            self.engine.create_session(sid, {"scenario": "poster", "idea": sid})
+            path = self.session_dir / f"{sid}.json"
+            data = json.loads(path.read_text())
+            data["updated_at"] = date
+            path.write_text(json.dumps(data))
+        engine = WorkflowEngine(self.engine.scenarios)
+        sessions = engine.list_saved_sessions()
+        self.assertEqual([s["id"] for s in sessions], ["iso", "numeric", "invalid"])
+        self.assertTrue(all(isinstance(s["date"], (int, float)) for s in sessions))
+        self.assertTrue(all((self.session_dir / f"{sid}.json").exists() for sid in dates))
+
     def test_storyboard_sync_skips_stages_missing_from_scenario(self):
         self.engine.create_session("s2", {"scenario": "poster"})
         state = self.engine.get_state("s2")
@@ -183,7 +197,9 @@ class EngineScenarioTests(unittest.TestCase):
             "meta": {"idea": "old idea"},
         }
         (self.session_dir / "old.json").write_text(json.dumps(legacy), encoding="utf-8")
-        engine = WorkflowEngine(self.engine.scenarios)
+        # 新建默认已切换时，历史无场景的会话仍是原六阶段短片。
+        with patch.object(settings, "DEFAULT_SCENARIO", "poster"):
+            engine = WorkflowEngine(self.engine.scenarios)
         snapshot = engine.get_status_snapshot("old")
         self.assertEqual(snapshot["scenario"], "short_film")
         self.assertEqual(snapshot["status"]["storyboard"], "waiting")

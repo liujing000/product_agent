@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
+from PIL import Image
 
 from config import settings
 from models.file_reader import FileReader
@@ -17,6 +18,26 @@ router = APIRouter(tags=["Files"])
 DOCUMENT_UPLOAD_LIMIT = 20 * 1024 * 1024
 MEDIA_UPLOAD_LIMIT = 500 * 1024 * 1024
 UPLOAD_CHUNK_SIZE = 1024 * 1024
+
+
+def persist_reference_image(value: Optional[str], session_id: str) -> Optional[str]:
+    """Validate an uploaded image and keep a durable copy outside the temp cache."""
+    if not value:
+        return None
+    try:
+        source = Path(resolve_allowed_local_file(value, [settings.TEMP_DIR]))
+        if source.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp", ".bmp"}:
+            raise ValueError("参考图仅支持 JPG、PNG、WebP、BMP")
+        if source.stat().st_size > 25 * 1024 * 1024:
+            raise ValueError("参考图大小不能超过 25 MB")
+        with Image.open(source) as image:
+            image.verify()
+    except (ValueError, OSError, Image.DecompressionBombError) as exc:
+        raise HTTPException(status_code=400, detail="参考图无效，请上传有效图片：" + str(exc)) from exc
+    destination = Path(settings.RESULT_DIR) / "image" / session_id / "source" / ("reference" + source.suffix.lower())
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, destination)
+    return str(destination.resolve())
 
 
 async def _save_upload(file: UploadFile, destination: str, max_bytes: int) -> int:

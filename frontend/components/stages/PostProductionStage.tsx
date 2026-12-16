@@ -39,7 +39,7 @@ export default function PostProductionStage({ stage, state, onConfirm, onRegener
     <div className="flex flex-col h-full">
       <div className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6">
         <h2 className="text-lg font-semibold text-gray-800 mb-1">{stage?.name || '后期剪辑'}</h2>
-        <p className="text-sm text-gray-500 mb-6">按剧集拼接视频，生成各集独立成片</p>
+        <p className="text-sm text-gray-500 mb-6">{stage?.description || '按剧集拼接视频，生成各集独立成片'}</p>
 
         {/* 运行中 */}
         {state.status === 'running' && (
@@ -56,17 +56,22 @@ export default function PostProductionStage({ stage, state, onConfirm, onRegener
             {videosToDisplay.map((video, idx) => {
               const epNum = video.episode || (idx + 1);
               const scriptTitle = episodeTitleMap[epNum];
-              const epTitle = scriptTitle ? `第 ${epNum} 集：${scriptTitle}` : (video.name || `第 ${epNum} 集`);
+              const epTitle = stage?.options?.commerce_video ? `视频版本 ${epNum} · ${video.name || scriptTitle || '商品视频'}` : scriptTitle ? `第 ${epNum} 集：${scriptTitle}` : (video.name || `第 ${epNum} 集`);
               
               return (
                 <div key={idx} className="space-y-4">
                   {/* 剧集分割行 - 完全同步 S4/S5 格式 */}
                   <div className="flex flex-wrap items-center justify-between gap-3 py-2 px-1 border-b border-gray-100">
                     <div className="flex min-w-0 items-center gap-3">
-                      <div className="w-1.5 h-6 bg-cyan-500 rounded-full" />
+                      <div className="w-1.5 h-6 bg-neutral-900 rounded-full" />
                       <h3 className="min-w-0 text-base font-bold text-gray-800">{epTitle}</h3>
                     </div>
                   </div>
+                  {video.delivery_report && <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-sm leading-relaxed text-neutral-700">
+                    <p>{Number(video.delivery_report.duration).toFixed(1)} 秒 · {video.delivery_report.width} × {video.delivery_report.height} · {video.delivery_report.shots} 个完整镜头</p>
+                    <p className="mt-1">{video.delivery_report.voiceover ? '统一旁白' : '无旁白'} · {video.delivery_report.subtitles ? '字幕已合成，商品保留独立画面区域' : '无字幕'} · {video.delivery_report.music ? '本地合成氛围音乐' : '无背景音乐'}</p>
+                    <p className="mt-2 text-xs text-neutral-500">镜头已做抽帧检查，不能保证每一帧都正确。请播放检查商品细节、字幕、声音和节奏后再投放。</p>
+                  </div>}
                   
                   <div className="bg-black rounded-xl overflow-hidden shadow-lg border border-gray-800">
                     <video 
@@ -83,7 +88,7 @@ export default function PostProductionStage({ stage, state, onConfirm, onRegener
                       className="flex items-center gap-2 px-4 py-2 bg-gray-800 text-white rounded-lg text-xs font-medium hover:bg-black transition-colors"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      下载本集
+                      {stage?.options?.commerce_video ? '下载成片' : '下载本集'}
                     </a>
                   </div>
                 </div>

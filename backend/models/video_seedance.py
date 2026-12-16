@@ -15,10 +15,17 @@ import time
 import logging
 import requests
 import base64
+import hashlib
+import json
+from pathlib import Path
 from typing import Optional
 from config import Config
 
 logger = logging.getLogger(__name__)
+
+
+class SeedanceTaskFailed(RuntimeError):
+    pass
 
 class SeedanceVideoClient:
     """
@@ -67,15 +74,37 @@ class SeedanceVideoClient:
         if not self.api_key:
             raise RuntimeError("ARK_API_KEY not set.")
 
-        # 1. 提交任务
-        task_id = self._submit_task(prompt, image_path, model, duration, **kwargs)
-        
-        # 2. 轮询等待
-        video_url = self._poll_until_done(task_id)
-        
-        # 3. 下载视频
-        self._download_video(video_url, save_path)
-        
+        # 轮询或下载异常后恢复同一任务，不能把网络故障当成重新付费生视频的理由。
+        identity = [self.base_url, model, prompt, duration, kwargs, str(Path(save_path).resolve()),
+                    hashlib.sha256(Path(image_path).read_bytes()).hexdigest()]
+        key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+        directory = Path('.video_jobs/ark')
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        checkpoint = directory / (key + '.json')
+        job = json.loads(checkpoint.read_text()) if checkpoint.is_file() else {}
+        def persist():
+            temporary = checkpoint.with_suffix('.tmp')
+            temporary.write_text(json.dumps(job))
+            temporary.chmod(0o600)
+            temporary.replace(checkpoint)
+        if not job.get('task_id'):
+            job['task_id'] = self._submit_task(prompt, image_path, model, duration, **kwargs)
+            persist()
+        try:
+            if not job.get('video_url'):
+                job['video_url'] = self._poll_until_done(job['task_id'])
+                persist()
+            video_url = job['video_url']
+            self._download_video(video_url, save_path)
+        except SeedanceTaskFailed:
+            checkpoint.unlink(missing_ok=True)
+            raise
+        except requests.HTTPError:
+            # 下次重新查询原任务取得可用链接，仍不提交新任务。
+            job.pop('video_url', None)
+            persist()
+            raise
+        checkpoint.unlink(missing_ok=True)
         return video_url
 
     def _submit_task(self, prompt: str, image_path: str, model: str, duration: int, **kwargs) -> str:
@@ -118,7 +147,7 @@ class SeedanceVideoClient:
 
         # 合并其他可选参数 (如 seed, watermark)
         for key in ["seed", "watermark", "generate_audio"]:
-            if key in kwargs:
+            if kwargs.get(key) is not None:
                 payload[key] = kwargs[key]
 
         logger.info(f"SeedanceVideoClient: 提交任务 model={model}, duration={duration}s")
@@ -164,7 +193,7 @@ class SeedanceVideoClient:
                 return video_url
             elif status in ("failed", "expired"):
                 error_msg = data.get("error", {}).get("message") or data.get("status_msg") or "未知错误"
-                raise RuntimeError(f"Seedance 视频生成{status}: {error_msg}")
+                raise SeedanceTaskFailed(f"Seedance 视频生成{status}: {error_msg}")
             
             logger.debug(f"SeedanceVideoClient: 任务进行中 {task_id}, status={status}, poll={i+1}")
             time.sleep(interval)
@@ -173,12 +202,23 @@ class SeedanceVideoClient:
 
     def _download_video(self, url: str, save_path: str):
         os.makedirs(os.path.dirname(save_path), exist_ok=True)
-        resp = requests.get(url, stream=True, timeout=120, proxies=Config.requests_proxies("ark"))
-        resp.raise_for_status()
-        with open(save_path, "wb") as f:
-            for chunk in resp.iter_content(chunk_size=8192):
-                if chunk:
-                    f.write(chunk)
+        temporary = Path(save_path + '.downloading')
+        for attempt in range(2):
+            try:
+                with requests.get(url, stream=True, timeout=120, proxies=Config.requests_proxies("ark")) as resp:
+                    resp.raise_for_status()
+                    with temporary.open('wb') as f:
+                        for chunk in resp.iter_content(chunk_size=8192):
+                            if chunk:
+                                f.write(chunk)
+                if not temporary.stat().st_size:
+                    raise ValueError('视频下载返回空文件')
+                temporary.replace(save_path)
+                break
+            except Exception:
+                temporary.unlink(missing_ok=True)
+                if attempt:
+                    raise
         logger.info(f"SeedanceVideoClient: 视频已保存: {save_path}")
 
 if __name__ == "__main__":

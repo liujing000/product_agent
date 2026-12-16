@@ -131,6 +131,8 @@ class VideoClient:
             FileNotFoundError: 输入图片不存在
             RuntimeError: 生成或下载失败
         """
+        from core.cost_policy import assert_model_call_allowed
+        assert_model_call_allowed(model)
         if not model:
             model = "wan2.7-i2v"
 
@@ -232,7 +234,7 @@ class VideoClient:
                 prompt_extend,
                 watermark if watermark is not None else False,
                 seed,
-                audio,
+                audio if audio is not None else generate_audio,
             )
         else:
             raise ValueError(f"未知的视频生成模型: {model}")

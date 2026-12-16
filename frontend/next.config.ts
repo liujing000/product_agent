@@ -4,6 +4,8 @@ const backendApiUrl = (process.env.BACKEND_API_URL || 'http://127.0.0.1:8000').r
 
 const nextConfig: NextConfig = {
   agentRules: false,
+  // 开发指示器默认位于左下角，会遮挡侧栏的设置入口。
+  devIndicators: false,
   async rewrites() {
     return [
       {

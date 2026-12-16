@@ -94,6 +94,8 @@ class VLM:
              image_paths: Optional[List[str]] = None,
              model: str = "qwen3.6-plus",
              session_id: Optional[str] = None) -> str:
+        from core.cost_policy import assert_model_call_allowed
+        assert_model_call_allowed(model)
         if Config.PRINT_MODEL_INPUT:
             lines = [
                 "---- VLM REQUEST ----",

@@ -14,6 +14,7 @@ defaults:
   episodes: 1
 
 ui:
+  hidden: true  # 保留模板及历史会话，从新建入口隐藏
   hero_title: 说出目的地，生成你的旅游宣传片
   hero_subtitle: 写下目的地、想突出的景点和体验、目标游客，AI 生成旁白脚本、景点画面和宣传短片
   placeholder: 例如：秋天的新疆喀纳斯，突出晨雾中的湖面、图瓦人村落和白桦林，面向喜欢自驾和摄影的年轻游客……

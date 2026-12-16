@@ -2,18 +2,14 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { CheckCircle2, ChevronLeft, ChevronRight, Clapperboard, Clock, Hexagon, Home, Loader2, Repeat2, Settings, Trash2, UserRound } from 'lucide-react';
+import { CheckCircle2, ChevronLeft, ChevronRight, Clock, Home, Loader2, Settings, Trash2, Wrench } from 'lucide-react';
 import clsx from 'clsx';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { clearTempCache, fetchPipelineTasks, fetchSandboxTasks, fetchSessions, type PipelineTask, type SandboxTask } from '@/lib/workflowApi';
 import { brand } from '@/config/brand';
 
 const NAV_ITEMS = [
-  { href: '/', label: brand.name, icon: Home },
-  { href: '/sandbox', label: '临时工作台', icon: Hexagon },
-  { href: '/pipelines/standard', label: '文艺短视频', icon: Clapperboard },
-  { href: '/pipelines/action-transfer', label: '动作迁移', icon: Repeat2 },
-  { href: '/pipelines/digital-human', label: '数字人口播', icon: UserRound },
+  { href: '/', label: '电商创作', icon: Home },
 ];
 
 const SETTINGS_ITEM = { href: '/settings', label: '设置', icon: Settings };
@@ -317,7 +313,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [clearingCache, setClearingCache] = useState(false);
 
   useEffect(() => {
-    setOpen(loadSidebarOpen());
+    const compact = window.matchMedia('(max-width: 1103px)');
+    setOpen(!compact.matches && loadSidebarOpen());
+    const onCompactChange = (event: MediaQueryListEvent) => { if (event.matches) setOpen(false); };
+    compact.addEventListener('change', onCompactChange);
+    return () => compact.removeEventListener('change', onCompactChange);
   }, []);
 
   const setSidebarOpen = (nextOpen: boolean) => {
@@ -341,8 +341,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div
       className="sfa-shell min-h-screen bg-gray-50 text-gray-800"
-      style={{ '--app-sidebar-width': open ? '15.5rem' : '0px' } as CSSProperties}
+      style={{ '--app-sidebar-width': open ? '14rem' : '0px' } as CSSProperties}
     >
+      {open && <button type="button" className="sfa-sidebar-backdrop" aria-label="关闭导航菜单" onClick={() => setSidebarOpen(false)} />}
       <aside
         className={clsx(
           'sfa-sidebar fixed inset-y-0 left-0 z-40 border-r border-gray-200 bg-white shadow-sm transition-all duration-300',
@@ -352,8 +353,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       >
         <div className={clsx('flex h-full flex-col overflow-hidden transition-opacity duration-200', open ? 'opacity-100' : 'opacity-0')}>
           <div className="sfa-sidebar-brand flex h-16 items-center px-4 border-b border-gray-100">
-            <div className="flex items-center min-w-0">
+            <div className="sfa-brand-mark" aria-hidden="true"><img src="/brand-icon.svg" width={34} height={34} alt="" /></div>
+            <div className="sfa-brand-copy min-w-0">
               <span className="text-base font-semibold text-gray-900 truncate">{brand.name}</span>
+              <small>商品内容工作室</small>
             </div>
           </div>
           <nav className="sfa-sidebar-nav min-h-0 flex-1 overflow-y-auto p-3 space-y-1">
@@ -396,6 +399,17 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       >
                         <Settings className="h-4 w-4" />
                         修改配置
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSettingsMenuOpen(false);
+                          router.push('/sandbox');
+                        }}
+                        className="mt-1 flex h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-medium text-gray-600 hover:bg-black/5 hover:text-neutral-700"
+                      >
+                        <Wrench className="h-4 w-4" />
+                        开发者工具
                       </button>
                       <button
                         type="button"

@@ -4,7 +4,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 
 from api.dependencies import workflow_engine
-from api.routers.files import merge_uploaded_file_into_idea
+from api.routers.files import merge_uploaded_file_into_idea, persist_reference_image
 from api.schemas.project import InterventionRequest, ProjectStartRequest
 from api.services.project_helpers import (
     make_cancellation,
@@ -36,7 +36,14 @@ def _active_video_model(values: dict) -> str:
 
 def _require_model_fields(values: dict, scenario) -> None:
     """Check the models this scenario's stages actually use (an image-only scenario needs no video model)."""
-    missing = [field for field in scenario.required_model_fields() if not values.get(field)]
+    from core.cost_policy import ModelCostPolicyError, assert_model_call_allowed
+    try:
+        for field in scenario.required_model_fields(values.get("brief_values")):
+            if values.get(field):
+                assert_model_call_allowed(values[field], web_search=bool(values.get("web_search")))
+    except ModelCostPolicyError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    missing = [field for field in scenario.required_model_fields(values.get("brief_values")) if not values.get(field)]
     if scenario.needs_video_model and not _active_video_model(values):
         missing.append("video_model")
     if missing:
@@ -61,14 +68,22 @@ async def start_project(req: ProjectStartRequest):
     except KeyError:
         raise HTTPException(status_code=400, detail=f"Unknown scenario: {req.scenario}")
     final_idea = merge_uploaded_file_into_idea(req.idea, req.file_path)
+    if scenario.ui.get("reference_image_required") and not req.reference_image:
+        raise HTTPException(400, "请上传商品实图，图片制作需要保留真实商品外观")
+    for field in scenario.ui.get("brief_fields", []):
+        if field.get("required") and not req.brief_values.get(field["id"], "").strip():
+            raise HTTPException(400, f"请填写{field['label']}")
     _require_model_fields(req.model_dump(), scenario)
 
     defaults = scenario.defaults
     session_id = uuid.uuid4().hex
+    reference_image = persist_reference_image(req.reference_image, session_id)
     meta = {
         "scenario": scenario.id,
         "idea": final_idea,
         "user_textbox_input": req.idea,
+        "reference_image": reference_image,
+        "brief_values": req.brief_values,
         "style": _pick(req.style, defaults, "style", getattr(settings, "STYLE", None) or "realistic"),
         "video_ratio": _pick(req.video_ratio, defaults, "video_ratio", "9:16"),
         "video_resolution": _pick(req.video_resolution, defaults, "video_resolution", "720P"),
@@ -244,6 +259,8 @@ async def update_artifact(session_id: str, stage: str, request: Request):
         return workflow_engine.update_artifact(session_id, stage, body if isinstance(body, dict) else {})
     except KeyError:
         raise HTTPException(404, "Session not found")
+    except RuntimeError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 

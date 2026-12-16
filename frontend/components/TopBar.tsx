@@ -56,6 +56,8 @@ interface TopBarProps {
   projectStatus?: string;
   /** 场景是否包含视频生成阶段（否则隐藏视频相关配置） */
   showVideoModels?: boolean;
+  showTextToImage?: boolean;
+  showAIImageModels?: boolean;
 }
 
 /* ─── 带 Provider 分组的 <select> ─── */
@@ -90,10 +92,14 @@ function ModelSelector({
   config,
   onChange,
   showVideoModels = true,
+  showTextToImage = true,
+  showAIImageModels = true,
 }: {
   config: ModelConfig;
   onChange: (config: ModelConfig) => void;
   showVideoModels?: boolean;
+  showTextToImage?: boolean;
+  showAIImageModels?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -197,21 +203,27 @@ function ModelSelector({
       {open && (
         <div className="absolute right-0 top-full mt-1 w-72 bg-white rounded-xl shadow-lg border border-gray-200 p-3 z-50 space-y-2.5">
           <label className="flex flex-col gap-1">
-            <span className="text-[10px] text-gray-400 font-medium">LLM 模型</span>
+            <span className="text-[10px] text-gray-400 font-medium">{showVideoModels ? '脚本与分镜模型' : '图片策划模型'}</span>
             <ProviderSelect value={config.llm_model} providers={llmProviders} onChange={v => update('llm_model', v)} />
           </label>
+          {showAIImageModels && (<>
           <label className="flex flex-col gap-1">
             <span className="text-[10px] text-gray-400 font-medium">VLM 评估模型</span>
             <ProviderSelect value={config.vlm_model} providers={vlmProviders} onChange={v => update('vlm_model', v)} />
           </label>
+          </>)}
+          {showTextToImage && (<>
           <label className="flex flex-col gap-1">
             <span className="text-[10px] text-gray-400 font-medium">文生图</span>
             <ProviderSelect value={config.image_t2i_model} providers={t2iProviders} onChange={v => update('image_t2i_model', v)} />
           </label>
+          </>)}
+          {showAIImageModels && (<>
           <label className="flex flex-col gap-1">
             <span className="text-[10px] text-gray-400 font-medium">图生图</span>
             <ProviderSelect value={config.image_it2i_model} providers={i2iProviders} onChange={v => update('image_it2i_model', v)} />
           </label>
+          </>)}
           {showVideoModels && (<>
           <label className="flex flex-col gap-1">
             <span className="text-[10px] text-gray-400 font-medium">视频生成方式</span>
@@ -308,6 +320,8 @@ export default function TopBar({
   onModelConfigChange,
   projectStatus,
   showVideoModels = true,
+  showTextToImage = true,
+  showAIImageModels = true,
 }: TopBarProps) {
   const getStageIcon = (status: StageStatus, isActive: boolean) => {
     switch (status) {
@@ -399,7 +413,7 @@ export default function TopBar({
       <div className="ml-auto flex min-w-0 items-center justify-end gap-2 flex-shrink-0">
         {/* 模型选择 */}
         {hasSession && modelConfig && onModelConfigChange && (
-          <ModelSelector config={modelConfig} onChange={onModelConfigChange} showVideoModels={showVideoModels} />
+          <ModelSelector config={modelConfig} onChange={onModelConfigChange} showVideoModels={showVideoModels} showTextToImage={showTextToImage} showAIImageModels={showAIImageModels} />
         )}
 
         {/* 代理模式切换 */}

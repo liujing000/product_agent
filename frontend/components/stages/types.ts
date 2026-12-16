@@ -1,4 +1,4 @@
-import type { StageDef } from '@/lib/workflowApi';
+import type { StageDef, ProjectStatus } from '@/lib/workflowApi';
 
 export type StageStatus = 'pending' | 'running' | 'waiting' | 'completed' | 'error' | 'stopped';
 
@@ -19,6 +19,7 @@ export interface StageViewProps {
   onIntervene: (modifications: Record<string, any>) => void;
   onRegenerate: () => void;
   onUpdateArtifact?: (patch: Record<string, any>) => void;
+  onSessionUpdate?: (snapshot: ProjectStatus) => void;
   onSaveSelections?: (selections: Record<string, any>) => Promise<void>;
   /** 是否显示"确认并继续"按钮（后续阶段已执行过时为 false） */
   showConfirm?: boolean;

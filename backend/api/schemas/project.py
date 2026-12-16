@@ -8,6 +8,8 @@ class ProjectStartRequest(BaseModel):
     # 场景包 id（backend/scenarios/ 下的目录名）；留空使用 workflow.default_scenario
     scenario: Optional[str] = None
     file_path: Optional[str] = None
+    reference_image: Optional[str] = None
+    brief_values: Dict[str, str] = {}
     # 以下生成参数留空时，依次使用场景包 defaults 和全局配置
     style: Optional[str] = None
     video_ratio: Optional[str] = None
